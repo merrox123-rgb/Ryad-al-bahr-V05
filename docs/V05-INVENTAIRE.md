@@ -11,7 +11,7 @@
 | `mini/secure-backup.mjs`, `mini/docker-backup-tests.mjs` | Sauvegarde chiffrée portable et recette Docker de restauration isolée |
 | `supabase/migrations/202612190001_v05_secure.sql`, `202612190002_v05_booking_overlap.sql` | Migrations candidates V05 : accès propriétaire restreint et refus des chevauchements ; non exécutées sur un service distant |
 | `mini/migration-tests.mjs`, `mini/postgres-tests.mjs` | Tests SQL locaux PGlite ; contrôle PostgreSQL réel facultatif en conteneur isolé |
-| `neon/migrations/202612190001_v05_closed.sql` | Schéma PostgreSQL V05 autonome fermé par défaut ; aucun droit applicatif ouvert, non appliqué à distance |
+| `neon/migrations/202612190001_v05_closed.sql` | Schéma PostgreSQL V05 autonome fermé par défaut ; appliqué au projet Neon Free de test `ryad-al-bahr-v05`, sans droit applicatif ouvert |
 | `docs/V05-DECISION-HEBERGEMENT.md` | Comparaison des options gratuites et ordre de préparation distante, sans activation |
 | `mini/tests.mjs`, `mini/browser-tests.mjs` | Recette API, PDF, intégrité, Chrome mobile et ordinateur |
 | `src/mini/` et `mini.html` | Interfaces propriétaire et voyageur |

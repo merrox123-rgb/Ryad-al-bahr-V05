@@ -1,16 +1,16 @@
 # V05 — chemin accéléré vers une première utilisation distante
 
-État au 19 décembre 2026. **Aucun push, déploiement ou traitement réel n'est autorisé par ce plan.** Le candidat local couvre déjà réservations et calendrier, invitations, e-check-in FR/AR/EN, contrats, signatures simples, PDF et espace propriétaire avec authentification locale optionnelle. **14 tests** du candidat isolé et un contrôle supplémentaire des migrations sur PostgreSQL 17 réel passent. La reconstruction complète de l'image Docker et le contrôle de son contenu passent. Son stockage reste un seul fichier JSON local. L'origine HTTPS distante est configurable et testée en simulation ; le stockage distant reste à développer.
+État au 19 décembre 2026. **Aucun push, déploiement ou traitement réel n'est autorisé par ce plan.** Le candidat local couvre déjà réservations et calendrier, invitations, e-check-in FR/AR/EN, contrats, signatures simples, PDF et espace propriétaire avec authentification locale optionnelle. **14 tests** du candidat isolé et un contrôle supplémentaire des migrations sur PostgreSQL 17 réel passent. La reconstruction complète de l'image Docker et le contrôle de son contenu passent. Le projet Neon Free de test `ryad-al-bahr-v05` est créé avec son schéma V05 fermé ; une requête de catalogue y confirme les cinq tables et leurs protections. Le serveur utilise encore un fichier JSON local : l'application n'est pas encore reliée à Neon ni disponible lorsque le Mac est éteint.
 
 ## Décision de plateforme
 
 | Chemin | Réutilisation | Blocage | Estimation technique avant recette privée |
 | --- | --- | --- | --- |
 | **A. Supabase Free + Netlify Free** | Interface React, règles métier, modèles de contrat, dossier de preuves et SQL candidat | Les deux emplacements Supabase Free sont occupés (`ryad-al-bahr-v04-test` et `merrox123-rgb's Project`). La lecture seule du second a révélé une table `ryad_contract_versions` non vide ; son abandon n'est pas démontré. Le serveur Node/Chromium et son JSON ne se déploient pas tels quels dans Netlify. | **24–40 h** si un emplacement Supabase est disponible, hors délais de validation et aléas fournisseurs. |
-| **B. Neon Free + Netlify Free**, repli sans carte | Interface React, règles métier, modèles de contrat et PostgreSQL ; pas de projet précédent à toucher | Compte Neon et architecture V05 à autoriser séparément. Auth, stockage privé, API et PDF doivent être adaptés et testés ; disponibilité sous quotas Free. | **26–44 h** après accès Neon Free, estimation à confirmer. |
+| **B. Neon Free + Netlify Free**, retenu sans carte | Interface React, règles métier, modèles de contrat et PostgreSQL ; pas de projet précédent à toucher | Projet Neon et schéma fermé créés. Auth, stockage privé, API et PDF doivent être adaptés et testés ; disponibilité sous quotas Free. | **26–44 h** estimées initialement, à réviser après intégration. |
 | **C. Docker local** | Tout le code existant | Le Mac doit rester allumé ; ne remplit pas l'objectif de disponibilité distante. | Déjà prêt pour données fictives. |
 
-**Chemin opérationnel retenu :** l'organisation Supabase Free supplémentaire ne contourne pas le plafond officiel de deux projets actifs par propriétaire, [toutes organisations confondues](https://supabase.com/docs/guides/platform/billing-on-supabase). Les deux projets existants restent intacts. Le prochain candidat est donc **Neon Free + Netlify Free**, après autorisation de création du projet V05. [Neon Free](https://neon.com/faqs) annonce un plan à 0 $ sans carte et [Netlify Free](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/) a un plafond de crédits ferme. Voir la [comparaison détaillée](V05-DECISION-HEBERGEMENT.md). Oracle est écarté à la demande du propriétaire.
+**Chemin opérationnel retenu :** l'organisation Supabase Free supplémentaire ne contourne pas le plafond officiel de deux projets actifs par propriétaire, [toutes organisations confondues](https://supabase.com/docs/guides/platform/billing-on-supabase). Les deux projets existants restent intacts. Le projet **Neon Free** indépendant est créé ; Netlify Free reste à préparer sans déploiement. [Neon Free](https://neon.com/faqs) annonce un plan à 0 $ sans carte et [Netlify Free](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/) a un plafond de crédits ferme. Voir la [comparaison détaillée](V05-DECISION-HEBERGEMENT.md). Oracle est écarté à la demande du propriétaire.
 
 ## Travaux strictement nécessaires
 
@@ -34,10 +34,11 @@ Ces heures ne comprennent ni validation juridique ou administrative, ni essais p
 
 ## Validations indispensables, dans l'ordre
 
-1. Autorisation de créer un projet Neon Free distinct, sans carte, avec données fictives uniquement. Les deux projets Supabase existants restent actifs.
-2. Accord sur les accès limités aux seuls services V05 et sur le **premier push du candidat isolé**, après lecture du rapport de sécurité.
-3. Accord séparé pour un **déploiement privé de test fictif** ; aucun secret dans Git, les commandes ou les conversations.
-4. Validation des textes, des formalités et de la recette propriétaire sur appareils avant toute donnée réelle ou mise à disposition des voyageurs.
+1. **Effectué :** projet Neon Free distinct et schéma V05 fermé, avec données fictives uniquement. Les deux projets Supabase existants restent actifs.
+2. À faire : intégrer et tester l'authentification, les droits, l'API, le stockage privé et les PDF distants sur V05.
+3. Accord sur les accès limités aux seuls services V05 et sur le **premier push du candidat isolé**, après lecture du rapport de sécurité.
+4. Accord séparé pour un **déploiement privé de test fictif** ; aucun secret dans Git, les commandes ou les conversations.
+5. Validation des textes, des formalités et de la recette propriétaire sur appareils avant toute donnée réelle ou mise à disposition des voyageurs.
 
 Fonctionnalités reportées après cette première livraison : envoi automatique des e-mails et OTP, collecte des photos d'identité, OCR, identité vérifiée automatiquement, services payants, signature avancée ou qualifiée.
 
