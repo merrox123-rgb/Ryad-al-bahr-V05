@@ -1,0 +1,35 @@
+name: ryad-v05-mini
+services:
+  mini:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ryad-v05-mini:local
+    ports:
+      - "127.0.0.1:${V05_MINI_PORT:-4305}:4305"
+    environment:
+      V05_MINI_STATIC: "1"
+      V05_MINI_HOST: 0.0.0.0
+      V05_MINI_DOCKER_LOOPBACK: "1"
+      V05_MINI_PORT: "4305"
+      V05_MINI_PUBLIC_PORT: "${V05_MINI_PORT:-4305}"
+      V05_MINI_DATA_PATH: /data/data.json
+      V05_MINI_SEED: "0"
+      RYAD_TEST_MODE: disabled
+    volumes:
+      - mini_data:/data
+    restart: unless-stopped
+    init: true
+    shm_size: 256m
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./docker/chromium-seccomp.json
+    cap_drop:
+      - ALL
+    cap_add:
+      - SYS_CHROOT
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+volumes:
+  mini_data:

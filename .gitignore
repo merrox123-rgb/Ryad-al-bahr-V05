@@ -1,0 +1,12 @@
+node_modules
+dist/
+.env*
+!.env.example
+.ryad-local/
+.netlify/
+supabase/.temp/
+*.enc
+*.key
+*.pem
+*.crt
+.DS_Store

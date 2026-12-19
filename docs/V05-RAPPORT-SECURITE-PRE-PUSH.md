@@ -1,0 +1,35 @@
+# Rapport de sécurité avant premier push V05
+
+Date : 19 décembre 2026. Périmètre : worktree V05 sur `codex/v05-echeckin` et candidat de publication séparé `.ryad-local/v05-publish-ready/`. Aucun push effectué.
+
+## Résultat de l'audit
+
+| Contrôle | Résultat |
+| --- | --- |
+| Branche et origine existantes | `codex/v05-echeckin` pointe encore vers l'historique du dépôt V04 ; `origin` désigne `Ryad-al-bahr.git`. **Ne pas pousser cette branche ni cet historique vers le nouveau dépôt.** |
+| Historique partagé | 40 commits et 729 objets référencés localement. Recherche automatisée des clés PEM, jetons GitHub, clés Supabase, clés AWS, JWT littéraux et affectations de mots de passe : seule une valeur de test synthétique dans `mini/secure-tests.mjs` a été signalée. Cette recherche par motifs ne prouve pas l'absence absolue de secrets ; l'historique complet est exclu du transfert. |
+| Fichiers suivis et non suivis | 311 fichiers suivis dans le worktree initial, aucun fichier non suivi au début de l'audit. Une grande partie relève de V04, DEMO et essais historiques et reste hors du candidat. |
+| `.env` et exclusions | `.env` local contient uniquement la configuration du port V05 et est ignoré. `.env.example` ne contient aucun secret. `.gitignore` ignore `.env*` sauf les exemples, `.ryad-local/`, les fichiers chiffrés et les clés. |
+| Sauvegardes et données V05 | Deux sauvegardes JSON et le fichier V05 local contiennent deux réservations, dont une adresse en domaine `gmail.com`. Leur caractère fictif n'est pas démontré. **Traiter toutes ces données comme potentiellement réelles et ne jamais les transférer.** Le volume Docker quotidien reste également hors publication. |
+| Candidat propre | Dépôt Git neuf avec un seul commit racine local. Code V05 nécessaire, tests, Docker, migration SQL candidate et documentation seulement. Aucun `.env`, sauvegarde, `data.json`, clé, certificat, fichier chiffré, répertoire V04 ou DEMO. Analyse par motifs des fichiers candidats : aucun indice de clé privée ou jeton de production ; les mots de passe présents dans les tests sont synthétiques. Aucun `remote` n'est configuré. |
+| Vérification fonctionnelle | **14 tests locaux du candidat PASS**, dont navigateur FR/AR/EN, PDF arabe, API SECURE, origine HTTPS distante simulée et deux tests de migrations PGlite (AAL2, refus anonyme, contrat immuable, chevauchements par logement), avec `V05_MINI_STATIC=1`. Un test supplémentaire sur PostgreSQL 17 officiel en conteneur éphémère PASS : chevauchements, séjours jointifs, séparation des logements, annulation et contrat immuable. **Reconstruction complète de l'image Docker PASS** ; compilation TypeScript/Vite PASS ; audit npm du build et du runtime : zéro vulnérabilité signalée. Sauvegarde Docker chiffrée et restauration isolée PASS lors de la recette précédente. Contrôle en lecture seule de l'image finale PASS : absence de `.env`, `.git`, `.ryad-local`, `data.json` et de `dist/index.html`, présence de `dist/mini.html`, exécution non root. Aucun projet, migration ni déploiement distant n'est lié à ce candidat. |
+| Dépôt de destination | `https://github.com/merrox123-rgb/Ryad-al-bahr-V05` revérifié dans GitHub : badge **Private** et page « Quick setup » d'un dépôt vide. Aucune liaison Git locale ni aucun push ; le candidat reste sans `remote`. L'intégration GitHub connectée renvoie 404 pour ce nouveau dépôt privé : son accès n'est pas encore établi. |
+| Supabase Free | L'organisation « Ryad al bahr » est sur Free et liste **`merrox123-rgb's Project`** et **`ryad-al-bahr-v04-test`**, tous deux affichés en `eu-west-1` / NANO. La limite officielle de deux projets Free actifs par propriétaire/administrateur empêche la création sûre d'un troisième projet V05 dans l'état observé. Seul le premier projet a été examiné en lecture seule ; aucun projet n'a été mis en pause ou modifié et aucun projet V05 n'a été créé. |
+| Netlify Free | La demande OAuth « Netlify Auth » observée porte sur `user:email` : elle sert à l'identification du compte et ne donne aucun accès à un dépôt, donc elle ne peut pas être limitée au seul dépôt V05. Pour une future liaison de code, la **Netlify GitHub App** permet de choisir uniquement le dépôt V05 ; son installation et tout déploiement restent distincts et non effectués. Aucun site créé. |
+| Migration Neon préparée | `neon/migrations/202612190001_v05_closed.sql` réutilise les tables et l'immuabilité V05, active RLS sans politique d'accès et retire les droits publics. Combinée au déclencheur de chevauchement existant, elle passe sur PostgreSQL 17 local avec données fictives. Les règles `auth.uid()` de Supabase ne sont pas transférées. Aucun projet Neon ni migration distante n'a été créé ou exécuté. |
+
+## Règle de transfert
+
+Le premier push, s'il est autorisé ensuite, partira **uniquement du dépôt Git neuf** dans `.ryad-local/v05-publish-ready/`, avec un commit racine sans parent V04. Vérifier `git rev-list --count main = 1`, la liste des fichiers et l'absence de distant historique juste avant le push. Ne jamais ajouter les sauvegardes ni les fichiers locaux par commodité. Le nouveau dépôt GitHub doit rester privé.
+
+## Lecture seule du second projet Supabase
+
+Le 19 décembre 2026, le tableau de bord du projet `merrox123-rgb's Project` indiquait **Healthy**, sans dépôt Git, migration ni sauvegarde Supabase affichée. La vue des métadonnées de base montrait une table publique `ryad_contract_versions` avec **une ligne estimée**. Aucun contenu de ligne, utilisateur, clé, secret ou document n'a été consulté. Le nom de cette table suggère un lien possible avec l'historique RYAD, sans le prouver. **La place Free ne peut pas être libérée avec une garantie d'absence d'impact sur les versions précédentes à partir de ces seules informations.** Le projet n'a été ni suspendu ni supprimé. Le projet V04 n'a pas été ouvert.
+
+## Hébergement V05 distinct à 0 DH
+
+Le conteneur Docker V05 est une solution **locale** ; il ne fournit pas d'accès quand le Mac est éteint. Une organisation Supabase Free supplémentaire ne libère pas de troisième projet pour le même propriétaire. La cible proposée est [Neon Free](https://neon.com/docs/introduction/plans) + [Netlify Free](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/), sous réserve d'autorisation et de recette. Voir [la décision d'hébergement](V05-DECISION-HEBERGEMENT.md). Aucun compte ou service Neon n'a été créé. Ne pas utiliser un projet Supabase existant comme substitut au projet V05 distinct.
+
+## Limites de cette vérification
+
+L'audit des objets Git utilise des signatures de secrets connues et inspecte les blobs de moins de 3 Mo ; il ne certifie pas le contenu de tous les documents historiques. L'exclusion de **tout** l'historique V04 et de **toutes** les données locales V05 est donc la mesure principale de réduction du risque. Les exemples et contrats restent à relire avant une publication réelle. Aucun usage de données personnelles réelles n'est autorisé par ce rapport.

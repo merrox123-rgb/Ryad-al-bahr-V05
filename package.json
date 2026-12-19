@@ -1,0 +1,53 @@
+{
+  "name": "ryad-al-bahr",
+  "version": "1.0.0",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "preview": "vite preview",
+    "mini": "node mini/server.mjs",
+    "test:mini": "node --test mini/tests.mjs",
+    "test:mini:browser": "node --test mini/browser-tests.mjs",
+    "test:mini:migration": "node --test mini/migration-tests.mjs",
+    "test:mini:postgres": "V05_POSTGRES_TEST=1 node --test mini/postgres-tests.mjs",
+    "test:neon:postgres": "V05_POSTGRES_TEST=1 V05_SQL_FLAVOR=neon node --test mini/postgres-tests.mjs",
+    "test:db": "node tests/database.mjs",
+    "test:server": "node tests/submit.mjs",
+    "test:ui": "node tests/signature.mjs",
+    "invite": "node scripts/invite.mjs"
+  },
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/playfair-display": "^5.3.1",
+    "@hookform/resolvers": "^7.0.17",
+    "@radix-ui/react-slot": "^1.5.3",
+    "@supabase/supabase-js": "^2.120.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "libphonenumber-js": "^1.13.18",
+    "lucide-react": "^1.91.0",
+    "pngjs": "^7.0.0",
+    "postgres": "^4.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-hook-form": "^7.93.0",
+    "signature_pad": "^5.1.9",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.5",
+    "@types/pngjs": "^6.0.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "playwright-core": "^1.66.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "5.9",
+    "vite": "^7.3.8"
+  }
+}
