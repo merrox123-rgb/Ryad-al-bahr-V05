@@ -11,6 +11,9 @@ const messages = {
   BOOKING:'APPLICATION/RÉSERVATION — écriture fictive refusée dans Neon.',
   INVITATION:'APPLICATION/INVITATION — création ou ouverture fictive refusée.',
   PERSISTENCE:'APPLICATION/PERSISTANCE — données absentes après redémarrage.',
+  SIGNATURE:'APPLICATION/SIGNATURE — parcours de signature fictive ou verrouillage refusé.',
+  DOCUMENT:'APPLICATION/DOCUMENT — PDF privé ou dossier de preuves indisponible ou altéré.',
+  BACKUP:'APPLICATION/SAUVEGARDE — export chiffré ou contrôle du contenu refusé.',
   UNKNOWN:'INCONNU — échec non classé ; aucune donnée sensible affichée.'
 };
 

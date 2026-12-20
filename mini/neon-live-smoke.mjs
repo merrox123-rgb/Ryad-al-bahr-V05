@@ -1,9 +1,12 @@
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import postgres from 'postgres';
+import { PNG } from 'pngjs';
 import { passwordDigest, totpCode } from './owner-auth.mjs';
 import { LiveDiagnostic, categorize, diagnosticMessage } from './neon-live-diagnostics.mjs';
+import { exportEncryptedPostgresBackup } from './postgres-backup.mjs';
+import { openBackup } from './secure-backup.mjs';
 
 const ownerId = '05000000-0000-4000-8000-000000000005';
 const password = 'MotDePasseFictif-PourTests-Uniquement';
@@ -150,8 +153,48 @@ try {
       !after.body.invitations.some(i => i.id===invitation.body.invitation.id && i.status==='opened')) throw new LiveDiagnostic('PERSISTENCE');
   const [count] = await sql`select count(*)::int as bookings from v05.bookings where owner_id=${ownerId} and id in (${harhoura.body.booking.id},${marchica.body.booking.id})`;
   if (count.bookings !== 2) throw new LiveDiagnostic('PERSISTENCE');
+  stage = 'SIGNATURE';
+  const auth = { token:invitation.body.token, code:invitation.body.code };
+  const guest = { primary:{ firstName:'Amina', lastName:'Fictive', nationality:'Marocaine', birthDate:'1990-05-02', residenceCountry:'Maroc', residenceCity:'Rabat', phone:'+212600000000', email:'amina@example.invalid', documentType:'cin' }, adults:[], children:[] };
+  const completed = await api('/guest/complete','POST',{...auth,guest,lang:'fr'});
+  if (completed.status !== 200) throw new LiveDiagnostic('SIGNATURE');
+  const context = await api('/guest/context','POST',{...auth,lang:'fr'});
+  if (context.status !== 200) throw new LiveDiagnostic('SIGNATURE');
+  const checks = Object.fromEntries(['accuracy','houseRules','noParties','neighbors','noSmoking','noVisitors','pool','cameras','reportIssues','damage','contract'].map(key=>[key,true]));
+  const accepted = await api('/guest/accept','POST',{...auth,lang:'fr',ruleId:context.body.rules.id,checks});
+  if (accepted.status !== 200) throw new LiveDiagnostic('SIGNATURE');
+  const png = new PNG({width:220,height:80}); png.data.fill(255);
+  for (let x=30;x<180;x++) for (let y=20;y<55;y++) if (Math.abs(y-(20+Math.floor((x-30)/5)))<3) {
+    const n=(y*220+x)*4; png.data[n]=20; png.data[n+1]=30; png.data[n+2]=40;
+  }
+  const signature='data:image/png;base64,'+PNG.sync.write(png).toString('base64');
+  const intentResult = await api('/guest/prepare-sign','POST',{...auth,signature,signer:'Amina Fictive',contentSha256:accepted.body.acceptance.contentSha256,generalChecks:{identityDeclared:true,contractRead:true,rulesRead:true},electronicConsent:true});
+  if (intentResult.status !== 200) throw new LiveDiagnostic('SIGNATURE');
+  const intent = intentResult.body.intent;
+  const confirmed = await api('/guest/sign','POST',{...auth,signature,signer:'Amina Fictive',intentId:intent.id,contentSha256:intent.contentSha256,confirm:true});
+  if (confirmed.status !== 201) throw new LiveDiagnostic('SIGNATURE');
+  const reused = await api('/guest/sign','POST',{...auth,signature,signer:'Amina Fictive',intentId:intent.id,contentSha256:intent.contentSha256,confirm:true});
+  if (reused.status !== 409) throw new LiveDiagnostic('SIGNATURE');
+  stage = 'DOCUMENT';
+  const evidenceId = invitation.body.invitation.id;
+  const verified = await api(`/evidence/${evidenceId}/check`,'GET',undefined,cookie);
+  if (verified.status !== 200 || !verified.body.valid) throw new LiveDiagnostic('DOCUMENT');
+  const pdfResponse = await fetch(`${origin}/api/mini/evidence/${evidenceId}/pdf`,{headers:{Cookie:cookie}});
+  const pdf = Buffer.from(await pdfResponse.arrayBuffer());
+  if (pdfResponse.status !== 200 || pdf.subarray(0,5).toString() !== '%PDF-' || createHash('sha256').update(pdf).digest('hex') !== verified.body.pdfSha256) throw new LiveDiagnostic('DOCUMENT');
+  const bundleResponse = await fetch(`${origin}/api/mini/evidence/${evidenceId}/bundle`,{headers:{Cookie:cookie}});
+  const bundle = Buffer.from(await bundleResponse.arrayBuffer());
+  if (bundleResponse.status !== 200 || bundle.length < pdf.length) throw new LiveDiagnostic('DOCUMENT');
+  stage = 'BACKUP';
+  const phrase = 'Phrase fictive de test V05 uniquement, longue et locale';
+  const archive = await exportEncryptedPostgresBackup({databaseUrl:secureConnection,ownerId,passphrase:phrase});
+  const {snapshot} = openBackup(archive,phrase);
+  if (!snapshot.invitations.some(i=>i.id===evidenceId && i.signed?.pdfSha256===verified.body.pdfSha256) || archive.includes(Buffer.from('Amina Fictive'))) throw new LiveDiagnostic('BACKUP');
+  await stop(); await start();
+  const old = await api(`/evidence/${evidenceId}/check`,'GET',undefined,cookie);
+  if (old.status !== 200 || old.body.pdfSha256 !== verified.body.pdfSha256) throw new LiveDiagnostic('PERSISTENCE');
   await stop();
-  console.log('PASS : 2 réservations fictives, 2 logements, chevauchement refusé, invitation ouverte, données conservées après redémarrage.');
+  console.log('PASS : réservations et invitation Neon, signature fictive, PDF privé, preuve, sauvegarde chiffrée et intégrité après redémarrage.');
 } catch (error) {
   console.error(`FAIL : ${diagnosticMessage(categorize(error,stage))}`);
   console.error('Aucune connexion, valeur secrète ou donnée personnelle n’a été affichée.');
