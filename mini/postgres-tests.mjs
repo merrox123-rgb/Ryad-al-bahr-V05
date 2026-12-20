@@ -50,5 +50,12 @@ test('PostgreSQL réel : migrations V05, chevauchements et contrats immuables',a
     insert into v05.contracts(id,invitation_id,owner_id,property_id,reference,signed_at,receipt_sha256,pdf_sha256,pdf_object_path,proof_object_path,exact_snapshot)
     values ('70000000-0000-4000-8000-000000000007','60000000-0000-4000-8000-000000000006','${owner}','harhoura','CONTRAT-FICTIF',now(),repeat('c',64),repeat('d',64),'fictif.pdf','fictif.tar.gz','{}');`);
   assert.match(psql(container,"update v05.contracts set reference='ALTERE' where id='70000000-0000-4000-8000-000000000007'",false).stderr,/Contrat signé immuable/);
+  assert.match(psql(container,"delete from v05.contracts where id='70000000-0000-4000-8000-000000000007'",false).stderr,/Contrat signé immuable/);
+  psql(container,`insert into v05.events(invitation_id,owner_id,property_id,event_type,payload_hash)
+    values ('60000000-0000-4000-8000-000000000006','${owner}','harhoura','fictitious_test',repeat('e',64));`);
+  assert.match(psql(container,"update v05.events set event_type='ALTERE'",false).stderr,/Journal immuable/);
+  assert.match(psql(container,"delete from v05.events",false).stderr,/Journal immuable/);
+  assert.match(psql(container,`insert into v05.invitations(id,booking_id,owner_id,property_id,token_hash,code_hash,expires_at,payload)
+    values ('80000000-0000-4000-8000-000000000008','10000000-0000-4000-8000-000000000001','${owner}','marchica',repeat('f',64),repeat('a',64),now()+interval '1 day','{}')`,false).stderr,/foreign key constraint/);
   if(neon) assert.match(psql(container,'set role visitor; select id from v05.bookings;',false).stderr,/permission denied/);
 });

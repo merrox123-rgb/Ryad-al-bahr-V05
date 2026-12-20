@@ -17,6 +17,9 @@
 !mini/evidence.mjs
 !mini/verify-export.mjs
 !mini/owner-auth.mjs
+!mini/owner-auth-db.mjs
+!mini/postgres-storage.mjs
+!mini/postgres-backup.mjs
 !mini/secure-backup.mjs
 **/.env*
 **/.ryad-local/**

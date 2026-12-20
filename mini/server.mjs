@@ -3,12 +3,15 @@ import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createBooking, createInvitation, invitationStatus, properties, publicInvitation, validateBooking, verifyInvitation } from './domain.mjs';
 import { validatePrimary, validateGuest, rejectIdentityFields } from './guest.mjs';
 import { activeRules, contractFor, contractDigest, currentDigest, confirmSignature, defaultRules, newRuleVersion, prepareSignature, validatePledges } from './agreement.mjs';
 import { attachPdf, contractReference, evidenceBundle, pdfFor, signedRecord } from './evidence.mjs';
 import { ownerAuth } from './owner-auth.mjs';
+import { ownerAuthDb } from './owner-auth-db.mjs';
 import { runtimeConfig } from './runtime-config.mjs';
+import { createPostgresStorage } from './postgres-storage.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dataPath = process.env.V05_MINI_DATA_PATH || resolve(root, '.ryad-local/v05-mini/data.json');
@@ -16,14 +19,31 @@ const { port, allowedOrigin, allowedHosts, secureCookie } = runtimeConfig();
 const staticMode = process.env.V05_MINI_STATIC === '1';
 const secureMode = process.env.V05_OWNER_AUTH === '1';
 if (!secureMode && !['127.0.0.1','localhost','::1'].includes(process.env.V05_MINI_HOST || '127.0.0.1') && process.env.V05_MINI_DOCKER_LOOPBACK !== '1') throw Error('Mode MINI sans authentification : liaison publique refusée.');
-const owner = secureMode ? ownerAuth({ passwordRecord:process.env.V05_OWNER_PASSWORD_SCRYPT, totpSecret:process.env.V05_OWNER_TOTP_BASE32 }) : null;
+const postgresMode = !!process.env.V05_DATABASE_URL;
+if (postgresMode && (!secureMode || process.env.V05_MINI_SEED === '1')) throw Error('PostgreSQL distant exige authentification propriétaire et refuse les données de démonstration automatiques.');
+const storage = postgresMode ? createPostgresStorage({ databaseUrl:process.env.V05_DATABASE_URL, ownerId:process.env.V05_OWNER_ID, empty:()=>({ bookings:[], invitations:[], rules:structuredClone(defaultRules) }) }) : null;
+if (storage) await storage.assertSafeRole();
+const owner = secureMode ? (storage ? ownerAuthDb({ sql:storage.sql, ownerId:process.env.V05_OWNER_ID, passwordRecord:process.env.V05_OWNER_PASSWORD_SCRYPT, totpSecret:process.env.V05_OWNER_TOTP_BASE32 }) : ownerAuth({ passwordRecord:process.env.V05_OWNER_PASSWORD_SCRYPT, totpSecret:process.env.V05_OWNER_TOTP_BASE32 })) : null;
 const guestPaths = new Set(['/api/mini/open','/api/mini/guest/save','/api/mini/guest/complete','/api/mini/guest/context','/api/mini/guest/accept','/api/mini/guest/sign','/api/mini/guest/prepare-sign','/api/mini/companion/accept','/api/mini/companion/sign','/api/mini/companion/prepare-sign']);
 const empty = () => ({ bookings: [], invitations: [], rules: structuredClone(defaultRules) });
-async function readData() { try { return JSON.parse(await readFile(dataPath, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return empty(); throw error; } }
-async function saveData(data) { await mkdir(dirname(dataPath), { recursive: true, mode: 0o700 }); const temp = `${dataPath}.tmp`; await writeFile(temp, JSON.stringify(data, null, 2), { mode: 0o600 }); await rename(temp, dataPath); }
+async function readData() { if (storage) return storage.readData(); try { return JSON.parse(await readFile(dataPath, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return empty(); throw error; } }
+async function saveData(data) { if (storage) return storage.saveData(data); await mkdir(dirname(dataPath), { recursive: true, mode: 0o700 }); const temp = `${dataPath}.tmp`; await writeFile(temp, JSON.stringify(data, null, 2), { mode: 0o600 }); await rename(temp, dataPath); }
 let queue = Promise.resolve();
-function serialized(action) { const next = queue.then(action); queue = next.catch(() => {}); return next; }
-function respond(res, code, body) { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(body)); }
+const responseContext = new AsyncLocalStorage();
+async function serialized(action) {
+  if (storage) {
+    const pending = [];
+    const result = await storage.serialized(() => responseContext.run(pending, action));
+    for (const send of pending) send();
+    return result;
+  }
+  const next = queue.then(action); queue = next.catch(() => {}); return next;
+}
+function respond(res, code, body) {
+  const send = () => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(JSON.stringify(body)); };
+  const pending = responseContext.getStore();
+  if (pending) pending.push(send); else send();
+}
 async function body(req) { let value = ''; for await (const chunk of req) { value += chunk; if (value.length > 600000) throw Error('Requête trop grande.'); } return JSON.parse(value || '{}'); }
 function complete(data,invitation) { if (!invitation.signed) return false; if (invitation.kind==='companion') return true; return (invitation.guest?.adults||[]).every((a,index)=>!a.signatureRequired||data.invitations.some(child=>child.kind==='companion'&&child.parentId===invitation.id&&child.adultIndex===index&&child.signed)); }
 function view(data) { return { properties, bookings: data.bookings, invitations: data.invitations.map(i=>({ ...publicInvitation(i), progress:i.signed?(complete(data,i)?'completed':'signed'):publicInvitation(i).progress, milestones:{...publicInvitation(i).milestones,completed:complete(data,i)}, identityStates:{declared:!!i.informationCompletedAt||!!i.acceptance,documentProvided:false,identityVerified:false,emailVerified:false,contractSigned:!!i.signed}, timeline:(i.events||[]).map(e=>({type:e.type,at:e.at})), recipient:i.kind==='companion'?(()=>{const a=data.invitations.find(p=>p.id===i.parentId)?.guest?.adults?.[i.adultIndex];return a?{firstName:a.firstName,lastName:a.lastName,email:a.email}:null})():undefined, companions:i.kind==='companion'?undefined:(i.guest?.adults||[]).map((a,index)=>({index,firstName:a.firstName,lastName:a.lastName,email:a.email,signatureRequired:a.signatureRequired,invited:data.invitations.some(child=>child.kind==='companion'&&child.parentId===i.id&&child.adultIndex===index&&!child.revokedAt) })) })), rules:properties.map(p=>activeRules(data,p.id)) }; }
@@ -33,27 +53,27 @@ async function api(req, res) {
     const url = new URL(req.url, allowedOrigin);
     if (req.method === 'GET' && url.pathname === '/api/mini/health') return respond(res, 200, { status: 'ok' });
     if (req.method !== 'GET' && req.headers.origin !== allowedOrigin) return respond(res, 403, { error: 'Origine refusée.' });
-    if (url.pathname === '/api/mini/owner/session' && req.method === 'GET') return respond(res,200,{secure:secureMode,authenticated:!owner||!!owner.session(req),fresh:!!owner?.fresh(req)});
+    if (url.pathname === '/api/mini/owner/session' && req.method === 'GET') return respond(res,200,{secure:secureMode,authenticated:!owner||!!(await owner.session(req)),fresh:!!(await owner?.fresh(req))});
     if (url.pathname === '/api/mini/owner/login' && req.method === 'POST') {
       if (!owner) return respond(res,404,{error:'Mode SECURE inactif.'});
-      const input=await body(req);const result=owner.login(input.password,input.code,req.socket.remoteAddress);
+      const input=await body(req);const result=await owner.login(input.password,input.code,req.socket.remoteAddress);
       if (!result.ok) return respond(res,result.limited?429:403,{error:'Identifiants incorrects ou accès temporairement limité.'});
       res.setHeader('Set-Cookie',`v05_owner=${result.token}; HttpOnly; SameSite=Strict; ${secureCookie?'Secure; ':''}Path=/api/mini; Max-Age=3600`);
       return respond(res,200,{authenticated:true});
     }
     if (url.pathname === '/api/mini/owner/logout' && req.method === 'POST') {
-      owner?.logout(req);res.setHeader('Set-Cookie',`v05_owner=; HttpOnly; SameSite=Strict; ${secureCookie?'Secure; ':''}Path=/api/mini; Max-Age=0`);return respond(res,200,{authenticated:false});
+      await owner?.logout(req);res.setHeader('Set-Cookie',`v05_owner=; HttpOnly; SameSite=Strict; ${secureCookie?'Secure; ':''}Path=/api/mini; Max-Age=0`);return respond(res,200,{authenticated:false});
     }
     if (url.pathname === '/api/mini/owner/reauth' && req.method === 'POST') {
-      if (!owner?.session(req)) return respond(res,401,{error:'Session expirée.'});
-      const input=await body(req);return owner.reauth(req,input.password,input.code)?respond(res,200,{fresh:true}):respond(res,403,{error:'Vérification refusée.'});
+      if (!(await owner?.session(req))) return respond(res,401,{error:'Session expirée.'});
+      const input=await body(req);return await owner.reauth(req,input.password,input.code)?respond(res,200,{fresh:true}):respond(res,403,{error:'Vérification refusée.'});
     }
-    if (owner && !guestPaths.has(url.pathname) && !owner.session(req)) return respond(res,401,{error:'Connexion propriétaire requise.'});
+    if (owner && !guestPaths.has(url.pathname) && !(await owner.session(req))) return respond(res,401,{error:'Connexion propriétaire requise.'});
     if (url.pathname.startsWith('/api/mini/identity')) return respond(res, 403, { error: 'Le dépôt de justificatifs est désactivé.' });
     if (req.method === 'GET' && url.pathname === '/api/mini') return respond(res, 200, view(await readData()));
     const evidencePath = url.pathname.match(/^\/api\/mini\/evidence\/([a-f0-9]{32})\/(pdf|bundle|check)$/);
     if (req.method === 'GET' && evidencePath) {
-      if(owner && evidencePath[2]==='bundle' && !owner.fresh(req)) return respond(res,403,{error:'Réauthentification récente requise.'});
+      if(owner && evidencePath[2]==='bundle' && !(await owner.fresh(req))) return respond(res,403,{error:'Réauthentification récente requise.'});
       const data=await readData();const invitation=data.invitations.find(i=>i.id===evidencePath[1]&&i.signed);
       if(!invitation) return respond(res,404,{error:'Dossier signé introuvable.'});
       const record=signedRecord(data,invitation);
@@ -93,7 +113,7 @@ async function api(req, res) {
         return respond(res,201,{invitation:publicInvitation(created.invitation),token:created.token,code:created.code,recipient:{firstName:adult.firstName,lastName:adult.lastName,email:adult.email}});
       }
       if (req.method === 'POST' && url.pathname === '/api/mini/rules') {
-        if(owner && !owner.fresh(req)) return respond(res,403,{error:'Réauthentification récente requise.'});
+        if(owner && !(await owner.fresh(req))) return respond(res,403,{error:'Réauthentification récente requise.'});
         const rules=newRuleVersion(data,String(input.propertyId||''),input.articles);for(const invitation of data.invitations.filter(i=>!i.signed&&i.acceptance&&data.bookings.some(b=>b.id===i.bookingId&&b.propertyId===rules.propertyId)&&i.signatureIntent)){invitation.signatureIntent=null;invitation.events||=[];invitation.events.push({type:'confirmation_invalidated',at:new Date().toISOString(),reason:'rules_updated'});}await saveData(data);return respond(res,201,{rules});
       }
       if (parts.length === 5 && parts[2] === 'invitations') {
@@ -178,7 +198,10 @@ async function api(req, res) {
       }
       return respond(res, 404, { error: 'Route inconnue.' });
     });
-  } catch (error) { return respond(res, error.fields ? 422 : 400, { error: error.message || 'Erreur.', ...(error.fields ? { stage:error.stage, fields:error.fields } : {}) }); }
+  } catch (error) {
+    if (storage && (error.code || error.name === 'PostgresError')) return respond(res, 500, { error: 'Erreur de stockage. Réessayez ultérieurement.' });
+    return respond(res, error.fields ? 422 : 400, { error: error.message || 'Erreur.', ...(error.fields ? { stage:error.stage, fields:error.fields } : {}) });
+  }
 }
 
 const vite = staticMode ? null : await (await import('vite')).createServer({ root, configFile: resolve(root, 'vite.config.ts'), server: { middlewareMode: true, hmr: { port: port + 1 }, host: '127.0.0.1' }, appType: 'custom' });
@@ -191,7 +214,7 @@ async function staticFile(res, path) {
     res.end(content);
   } catch { res.writeHead(404); res.end('Introuvable.'); }
 }
-const server = http.createServer(async (req, res) => {
+export async function handleRequest(req, res) {
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('X-Frame-Options','DENY');
   if (secureCookie) res.setHeader('Strict-Transport-Security','max-age=31536000');
@@ -207,7 +230,8 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   vite.middlewares(req, res, () => { res.writeHead(404); res.end('Introuvable.'); });
-});
+}
+const server = process.env.V05_SERVERLESS === '1' ? null : http.createServer(handleRequest);
 if (process.env.V05_MINI_SEED === '1') {
   const existing = await readData();
   if (existing.bookings.length === 0) {
@@ -217,5 +241,5 @@ if (process.env.V05_MINI_SEED === '1') {
     await saveData(existing);
   }
 }
-server.listen(port, process.env.V05_MINI_HOST || '127.0.0.1', () => console.log(`V05 MINI : ${allowedOrigin}/mini.html`));
-process.on('SIGINT', async () => { await vite?.close(); server.close(); });
+if (server) server.listen(port, process.env.V05_MINI_HOST || '127.0.0.1', () => console.log(`V05 MINI : ${allowedOrigin}/mini.html`));
+process.on('SIGINT', async () => { await vite?.close(); server?.close(); await storage?.close(); });

@@ -32,7 +32,7 @@ export function signedRecord(data, invitation) {
   return { booking, property, guest, invitation, signed, reference:contractReference(booking,signed) };
 }
 
-function html(record) {
+function html(record, embeddedArabicFont = '') {
   const {booking,property,guest,invitation,signed,reference} = record;
   const lang=['fr','ar','en'].includes(signed.contract?.lang)?signed.contract.lang:'fr';
   const ar = lang === 'ar';
@@ -49,7 +49,8 @@ function html(record) {
   const checks = invitation.acceptance?.checks || {};
   const signature = signed.signaturePng?.startsWith('data:image/png;base64,') ? `<img class="signature" src="${signed.signaturePng}" alt="Signature"/>` : `<p>${esc(labels.missing)}</p>`;
   return `<!doctype html><html lang="${esc(signed.contract?.lang||'fr')}" dir="${ar?'rtl':'ltr'}"><head><meta charset="utf-8"><style>
-    @page{size:A4;margin:18mm 17mm 20mm}body{font:11pt/1.55 'Noto Sans Arabic','Noto Sans',sans-serif;color:#143646}h1,h2{color:#143646;break-after:avoid}h1{font-size:21pt}h2{font-size:13pt;margin-top:18pt}p{margin:4pt 0;white-space:pre-wrap;overflow-wrap:anywhere}section{break-inside:avoid}.muted{color:#667680;font-size:9pt}.signature{max-width:220px;max-height:90px;border:1px solid #ccd8db;padding:8px}.hash{font:8pt/1.5 monospace;overflow-wrap:anywhere;direction:ltr;text-align:left}.rule{break-inside:avoid}.head{border-bottom:2px solid #b77e4c;padding-bottom:12px;margin-bottom:18px}
+    ${embeddedArabicFont ? `@font-face{font-family:'V05 Naskh Arabic';src:url(data:font/ttf;base64,${embeddedArabicFont}) format('truetype')}` : ''}
+    @page{size:A4;margin:18mm 17mm 20mm}body{font:11pt/1.55 'V05 Naskh Arabic','Noto Sans Arabic','Noto Sans',sans-serif;color:#143646}h1,h2{color:#143646;break-after:avoid}h1{font-size:21pt}h2{font-size:13pt;margin-top:18pt}p{margin:4pt 0;white-space:pre-wrap;overflow-wrap:anywhere}section{break-inside:avoid}.muted{color:#667680;font-size:9pt}.signature{max-width:220px;max-height:90px;border:1px solid #ccd8db;padding:8px}.hash{font:8pt/1.5 monospace;overflow-wrap:anywhere;direction:ltr;text-align:left}.rule{break-inside:avoid}.head{border-bottom:2px solid #b77e4c;padding-bottom:12px;margin-bottom:18px}
   </style></head><body><div class="head"><h1>RYAD AL BAHR · ${esc(property.name)}</h1><p>${esc(property.place)} · ${esc(reference)}</p><p class="muted">${esc(labels.demo)}</p></div>
   <section><h2>${esc(labels.booking)}</h2>${row(labels.reference,booking.reference)}${row(labels.property,`${property.name} — ${property.place}`)}${row(labels.stay,`${booking.arrival} → ${booking.departure}`)}${row(labels.source,booking.source)}${row(labels.occupants,`${booking.adults} / ${booking.children}`)}${row(labels.total,`${booking.totalMad} MAD`)}${row(labels.deposit,`${booking.depositMad} MAD`)}${row(labels.responsible,`${guest.primary.firstName} ${guest.primary.lastName}`)}${adults?row(labels.adults,adults):''}${children?row(labels.children,children):''}</section>
   <section><h2>${esc(labels.contract)} · ${esc(lang)}</h2>${text.map(line=>`<p>${esc(line)}</p>`).join('')}</section>
@@ -60,10 +61,20 @@ function html(record) {
 }
 
 export async function renderPdf(record) {
-  const browser = await chromium.launch({ executablePath:process.env.V05_MINI_CHROMIUM_PATH || (process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'/usr/bin/chromium'), headless:true, chromiumSandbox:true, timeout:20000 });
+  const serverless = process.env.V05_SERVERLESS === '1';
+  const binary = serverless ? (await import('@sparticuz/chromium')).default : null;
+  const embeddedArabicFont = serverless ? (await readFile(resolve(dirname(fileURLToPath(import.meta.url)), 'fonts/NotoNaskhArabic-Regular.ttf'))).toString('base64') : '';
+  const browser = await chromium.launch({
+    executablePath: serverless ? await binary.executablePath() : process.env.V05_MINI_CHROMIUM_PATH || (process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'/usr/bin/chromium'),
+    ...(serverless ? { args: binary.args } : {}),
+    headless:true,
+    chromiumSandbox:!serverless,
+    timeout:20000,
+  });
   try {
     const page = await browser.newPage({ javaScriptEnabled:false, offline:true });
-    await page.setContent(html(record), { waitUntil:'load' });
+    await page.setContent(html(record, embeddedArabicFont), { waitUntil:'load' });
+    if (serverless) await page.evaluate(() => document.fonts.ready);
     return Buffer.from(await page.pdf({ format:'A4', printBackground:true, preferCSSPageSize:true, displayHeaderFooter:true, headerTemplate:'<span></span>', footerTemplate:`<div style="font:8px sans-serif;width:100%;text-align:center;color:#667680">${esc(record.reference)} · <span class="pageNumber"></span> / <span class="totalPages"></span></div>` }));
   } finally { await browser.close(); }
 }

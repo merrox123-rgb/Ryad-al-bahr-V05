@@ -34,18 +34,22 @@ export function totpCode(secret, now = Date.now()) {
   const offset = digest[digest.length - 1] & 15;
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
-export function ownerAuth({ passwordRecord, totpSecret, now = Date.now }) {
+export function ownerCredentialVerifier({ passwordRecord, totpSecret, now = Date.now }) {
   const match = /^scrypt:([a-f0-9]{32}):([a-f0-9]{64})$/.exec(passwordRecord || '');
   if (!match) throw Error('Configuration du mot de passe propriétaire absente.');
   base32(totpSecret);
-  const sessions = new Map();
-  const failures = new Map();
   const verify = (password, code) => {
     const digest = passwordDigest(String(password || ''), match[1]);
     const validPassword = equal(digest, match[2]);
     const validCode = /^\d{6}$/.test(String(code || '')) && [-1, 0, 1].some(step => equal(totpCode(totpSecret, now() + step * 30_000), code));
     return validPassword && validCode;
   };
+  return verify;
+}
+export function ownerAuth({ passwordRecord, totpSecret, now = Date.now }) {
+  const verify = ownerCredentialVerifier({ passwordRecord, totpSecret, now });
+  const sessions = new Map();
+  const failures = new Map();
   const cleanup = () => { for (const [token, session] of sessions) if (now() >= session.idleUntil || now() >= session.absoluteUntil) sessions.delete(token); };
   const session = req => {
     cleanup();

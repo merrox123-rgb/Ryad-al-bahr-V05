@@ -1,0 +1,22 @@
+# Configuration explicite pour le candidat V05 isolé ; copier sous netlify.toml dans ce dépôt.
+[build]
+command = "npm run build"
+publish = "dist"
+
+[build.environment]
+NODE_VERSION = "24"
+
+[functions]
+directory = "v05-netlify/functions"
+node_bundler = "esbuild"
+external_node_modules = ["postgres", "playwright-core", "@sparticuz/chromium"]
+included_files = ["mini/fonts/*", "node_modules/@sparticuz/chromium/bin/*"]
+
+[[headers]]
+for = "/mini.html"
+[headers.values]
+Cache-Control = "private, no-store"
+X-Content-Type-Options = "nosniff"
+Referrer-Policy = "no-referrer"
+X-Frame-Options = "DENY"
+Content-Security-Policy = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; connect-src 'self'"
