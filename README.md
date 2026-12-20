@@ -6,7 +6,7 @@ Candidat indépendant de V04. Le dépôt ne contient ni données, ni connexion p
 
 Le fichier `netlify.toml` construit `dist/mini.html` et la fonction `/api/mini/*`. Utiliser exclusivement le plan Free et vérifier son plafond ferme avant publication. Créer un site de test lié uniquement à ce dépôt privé. Désactiver toute publication automatique avant la première recette. Ne pas exposer de variables serveur avec le préfixe `VITE_`.
 
-Variables de la fonction à configurer dans l'interface privée du site, une fois son URL connue :
+Variables de la fonction à configurer dans l'interface privée du site, une fois son URL connue. Limiter `V05_DATABASE_URL`, `V05_OWNER_PASSWORD_SCRYPT` et `V05_OWNER_TOTP_BASE32` à la portée **Functions**, au contexte de test, et les marquer comme valeurs secrètes. Ne pas les placer dans `netlify.toml` :
 
 | Variable | Valeur attendue |
 | --- | --- |

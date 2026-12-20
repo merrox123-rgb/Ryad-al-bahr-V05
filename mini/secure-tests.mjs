@@ -104,7 +104,7 @@ test('API SECURE locale : démarrage fermé, propriétaire protégé et voyageur
   assert.equal((await post('/owner/reauth',{password,code:totpCode(totpSecret)},cookie)).status,200);
   assert.equal((await post('/owner/logout',{},cookie)).status,200);
   assert.equal((await get('',cookie)).status,401);
-  const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});t.after(()=>browser.close());
+  const browser=await chromium.launch({executablePath:process.env.V05_MINI_CHROMIUM_PATH || (process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'/usr/bin/chromium'),headless:true});t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(`${origin}/mini.html`);
   await page.getByRole('heading',{name:'Accès propriétaire V05'}).waitFor();
   await page.getByLabel('Mot de passe').fill(password);await page.getByLabel('Code TOTP').fill(totpCode(totpSecret));
