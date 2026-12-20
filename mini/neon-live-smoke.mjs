@@ -7,6 +7,7 @@ import { passwordDigest, totpCode } from './owner-auth.mjs';
 import { LiveDiagnostic, categorize, diagnosticMessage } from './neon-live-diagnostics.mjs';
 import { exportEncryptedPostgresBackup } from './postgres-backup.mjs';
 import { openBackup } from './secure-backup.mjs';
+import { verifyEvidenceArchive } from './evidence-archive.mjs';
 
 const ownerId = '05000000-0000-4000-8000-000000000005';
 const password = 'MotDePasseFictif-PourTests-Uniquement';
@@ -175,16 +176,24 @@ try {
   if (confirmed.status !== 201) throw new LiveDiagnostic('SIGNATURE');
   const reused = await api('/guest/sign','POST',{...auth,signature,signer:'Amina Fictive',intentId:intent.id,contentSha256:intent.contentSha256,confirm:true});
   if (reused.status !== 409) throw new LiveDiagnostic('SIGNATURE');
-  stage = 'DOCUMENT';
+  stage = 'PDF_ACCESS';
   const evidenceId = invitation.body.invitation.id;
   const verified = await api(`/evidence/${evidenceId}/check`,'GET',undefined,cookie);
-  if (verified.status !== 200 || !verified.body.valid) throw new LiveDiagnostic('DOCUMENT');
+  if (verified.status !== 200 || !verified.body.valid) throw new LiveDiagnostic('PDF_ACCESS');
   const pdfResponse = await fetch(`${origin}/api/mini/evidence/${evidenceId}/pdf`,{headers:{Cookie:cookie}});
   const pdf = Buffer.from(await pdfResponse.arrayBuffer());
-  if (pdfResponse.status !== 200 || pdf.subarray(0,5).toString() !== '%PDF-' || createHash('sha256').update(pdf).digest('hex') !== verified.body.pdfSha256) throw new LiveDiagnostic('DOCUMENT');
+  if (pdfResponse.status !== 200) throw new LiveDiagnostic('PDF_ACCESS');
+  stage = 'PDF_INTEGRITY';
+  if (pdf.subarray(0,5).toString() !== '%PDF-' || createHash('sha256').update(pdf).digest('hex') !== verified.body.pdfSha256 ||
+      pdfResponse.headers.get('x-document-sha256') !== verified.body.pdfSha256) throw new LiveDiagnostic('PDF_INTEGRITY');
+  stage = 'BUNDLE_ACCESS';
   const bundleResponse = await fetch(`${origin}/api/mini/evidence/${evidenceId}/bundle`,{headers:{Cookie:cookie}});
   const bundle = Buffer.from(await bundleResponse.arrayBuffer());
-  if (bundleResponse.status !== 200 || bundle.length < pdf.length) throw new LiveDiagnostic('DOCUMENT');
+  if (bundleResponse.status !== 200) throw new LiveDiagnostic('BUNDLE_ACCESS');
+  stage = 'BUNDLE_INTEGRITY';
+  if (bundleResponse.headers.get('x-evidence-sha256') !== createHash('sha256').update(bundle).digest('hex')) throw new LiveDiagnostic('BUNDLE_INTEGRITY');
+  try { verifyEvidenceArchive(bundle, verified.body.pdfSha256); }
+  catch { throw new LiveDiagnostic('BUNDLE_INTEGRITY'); }
   stage = 'BACKUP';
   const phrase = 'Phrase fictive de test V05 uniquement, longue et locale';
   const archive = await exportEncryptedPostgresBackup({databaseUrl:secureConnection,ownerId,passphrase:phrase});

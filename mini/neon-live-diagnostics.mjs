@@ -12,7 +12,10 @@ const messages = {
   INVITATION:'APPLICATION/INVITATION — création ou ouverture fictive refusée.',
   PERSISTENCE:'APPLICATION/PERSISTANCE — données absentes après redémarrage.',
   SIGNATURE:'APPLICATION/SIGNATURE — parcours de signature fictive ou verrouillage refusé.',
-  DOCUMENT:'APPLICATION/DOCUMENT — PDF privé ou dossier de preuves indisponible ou altéré.',
+  PDF_ACCESS:'APPLICATION/PDF — consultation du PDF privé refusée ou indisponible.',
+  PDF_INTEGRITY:'APPLICATION/PDF — contenu ou empreinte SHA-256 du PDF incorrect.',
+  BUNDLE_ACCESS:'APPLICATION/PREUVES — téléchargement du dossier refusé ou indisponible.',
+  BUNDLE_INTEGRITY:'APPLICATION/PREUVES — archive, manifeste ou empreinte SHA-256 incorrects.',
   BACKUP:'APPLICATION/SAUVEGARDE — export chiffré ou contrôle du contenu refusé.',
   UNKNOWN:'INCONNU — échec non classé ; aucune donnée sensible affichée.'
 };

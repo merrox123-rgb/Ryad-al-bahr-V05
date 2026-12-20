@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { passwordDigest, totpCode } from './owner-auth.mjs';
 import { exportEncryptedPostgresBackup, restoreEncryptedPostgresBackupToEmpty } from './postgres-backup.mjs';
 import { PNG } from 'pngjs';
+import { createHash } from 'node:crypto';
+import { verifyEvidenceArchive } from './evidence-archive.mjs';
 
 const ownerId='05000000-0000-4000-8000-000000000005';
 const password='MotDePasseFictif-PourTests-Uniquement';
@@ -118,7 +120,16 @@ test('PostgreSQL V05 : réservation et invitation persistent après redémarrage
   assert.equal(evidence.body.valid,true);
   const pdfResponse=await fetch(`${origin}/api/mini/evidence/${invite.body.invitation.id}/pdf`,{headers:{Cookie:relogin.cookie.split(';')[0]}});
   assert.equal(pdfResponse.status,200);
-  assert.equal(Buffer.from(await pdfResponse.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+  const pdfBytes=Buffer.from(await pdfResponse.arrayBuffer());
+  assert.equal(pdfBytes.subarray(0,5).toString(),'%PDF-');
+  assert.equal(createHash('sha256').update(pdfBytes).digest('hex'),evidence.body.pdfSha256);
+  const bundleResponse=await fetch(`${origin}/api/mini/evidence/${invite.body.invitation.id}/bundle`,{headers:{Cookie:relogin.cookie.split(';')[0]}});
+  assert.equal(bundleResponse.status,200);
+  const bundleBytes=Buffer.from(await bundleResponse.arrayBuffer());
+  assert.equal(createHash('sha256').update(bundleBytes).digest('hex'),bundleResponse.headers.get('x-evidence-sha256'));
+  assert.equal(verifyEvidenceArchive(bundleBytes,evidence.body.pdfSha256).records,1);
+  const storedObject=docker(['exec',container,'psql','-U','v05_runtime','-d','postgres','-tA','-c',`select content_sha256 from v05.private_objects where path='pdf/${invite.body.invitation.id}'`]);
+  assert.equal(storedObject,evidence.body.pdfSha256);
   const sqlCount=docker(['exec',container,'psql','-U','postgres','-tA','-c',`select count(*) from v05.bookings where id='${id}'`]);
   assert.equal(sqlCount,'1');
   const phrase='Phrase synthétique longue pour sauvegarde du test V05';

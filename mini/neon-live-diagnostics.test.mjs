@@ -20,7 +20,7 @@ test('classe les erreurs PostgreSQL et TLS sans exposer le message brut', () => 
 });
 
 test('classe les étapes applicatives sans divulguer les détails sensibles', () => {
-  for (const stage of ['FORMAT','ROLE','SERVER','OWNER_AUTH','BOOKING','INVITATION','PERSISTENCE','SIGNATURE','DOCUMENT','BACKUP']) {
+  for (const stage of ['FORMAT','ROLE','SERVER','OWNER_AUTH','BOOKING','INVITATION','PERSISTENCE','SIGNATURE','PDF_ACCESS','PDF_INTEGRITY','BUNDLE_ACCESS','BUNDLE_INTEGRITY','BACKUP']) {
     assert.equal(categorize(new Error('password=secret'), stage), stage);
     assert.doesNotMatch(diagnosticMessage(stage), /password=secret/);
     assert.equal(categorize(new LiveDiagnostic(stage), 'UNKNOWN'), stage);

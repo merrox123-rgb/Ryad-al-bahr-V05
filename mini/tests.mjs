@@ -9,6 +9,7 @@ import { createBooking, createInvitation, invitationStatus, publicInvitation, va
 import { PNG } from 'pngjs';
 import { contractFor, defaultRules, makeReceipt } from './agreement.mjs';
 import { attachPdf, evidenceBundle, pdfFor, signedRecord } from './evidence.mjs';
+import { verifyEvidenceArchive } from './evidence-archive.mjs';
 
 const sample = { propertyId:'harhoura', source:'direct', firstName:'Amina', lastName:'Fictive', phone:'+212600000000', email:'amina@example.invalid', arrival:'2027-05-10', departure:'2027-05-13', adults:2, children:1, totalMad:3000, depositMad:500, cancellation:'Annulation gratuite 48 h avant.', status:'confirmed' };
 test('lot 5 : PDF arabe, dossier autonome, altération et ancien reçu', async t => {
@@ -25,6 +26,10 @@ test('lot 5 : PDF arabe, dossier autonome, altération et ancien reçu', async t
   const pdf=await attachPdf(data,invitation);assert.equal(pdf.subarray(0,5).toString(),'%PDF-');assert.deepEqual(await pdfFor(data,invitation),pdf);
   if(process.platform==='darwin'){const pdfPath=join(dir,'arabic.pdf');await writeFile(pdfPath,pdf);assert.match(execFileSync('swift',[join(import.meta.dirname,'check-pdf.swift'),pdfPath],{encoding:'utf8'}),/PASS PDF arabe/);}
   const bundle=await evidenceBundle(data,invitation);const archive=join(dir,'preuves.tar.gz');await writeFile(archive,bundle.bundle);
+  assert.equal(verifyEvidenceArchive(bundle.bundle, invitation.signed.pdfSha256).records,1);
+  assert.throws(()=>verifyEvidenceArchive(bundle.bundle,'0'.repeat(64)),/PDF signé absent/);
+  const damaged=Buffer.from(bundle.bundle);damaged[Math.floor(damaged.length/2)]^=1;
+  assert.throws(()=>verifyEvidenceArchive(damaged,invitation.signed.pdfSha256));
   execFileSync('tar',['-xzf',archive,'-C',dir]);
   assert.match(execFileSync(process.execPath,[join(dir,'verifier.mjs'),dir],{encoding:'utf8'}),/PASS/);
   const dossier=JSON.parse(await readFile(join(dir,'dossier.json'),'utf8'));assert.equal(dossier.records[0].signed.contract.lang,'ar');assert.ok(dossier.records[0].signed.contract.text.some(line=>line.includes('عقد')));
