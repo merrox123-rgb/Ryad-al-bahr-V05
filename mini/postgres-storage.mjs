@@ -18,7 +18,9 @@ const unpack = payload => payload && typeof payload.raw === 'string' ? JSON.pars
 
 export function createPostgresStorage({ databaseUrl, ownerId, empty }) {
   if (!databaseUrl || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ownerId||'')) throw Error('Configuration PostgreSQL V05 incomplète.');
-  const sql = postgres(databaseUrl, { max: 4, idle_timeout: 20, connect_timeout: 10, prepare: false });
+  const neon = new URL(databaseUrl).hostname.toLowerCase().endsWith('.neon.tech');
+  const sql = postgres(databaseUrl, { max: 4, idle_timeout: 20, connect_timeout: 10, prepare: false,
+    ...(neon ? { ssl: 'verify-full' } : {}) });
   const context = new AsyncLocalStorage();
   const db = () => context.getStore() || sql;
   async function readData() {

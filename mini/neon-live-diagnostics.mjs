@@ -1,0 +1,35 @@
+const messages = {
+  FORMAT:'FORMAT — collez l’URI PostgreSQL complète du rôle v05_runtime (base neondb), sans commande psql ni guillemets ; SSL requis.',
+  TLS:'TLS/SSL — la liaison chiffrée ou le certificat a été refusé.',
+  NETWORK:'RÉSEAU — Neon est inaccessible depuis ce Mac ; vérifiez la connexion Internet et le pare-feu.',
+  AUTH:'AUTHENTIFICATION — mot de passe, rôle ou autorisation LOGIN refusé par Neon ; ne réinitialisez rien.',
+  PERMISSION:'PERMISSIONS/RLS — connexion établie, mais un droit SQL ou une politique RLS bloque l’opération.',
+  MIGRATION:'MIGRATIONS — un objet V05 attendu est absent dans neondb.',
+  ROLE:'RÔLE — le rôle connecté ou son propriétaire fictif ne correspond pas à v05_runtime.',
+  SERVER:'SERVEUR — le processus V05 local ne démarre pas ou ne répond pas.',
+  OWNER_AUTH:'APPLICATION/AUTH — connexion propriétaire fictive refusée.',
+  BOOKING:'APPLICATION/RÉSERVATION — écriture fictive refusée dans Neon.',
+  INVITATION:'APPLICATION/INVITATION — création ou ouverture fictive refusée.',
+  PERSISTENCE:'APPLICATION/PERSISTANCE — données absentes après redémarrage.',
+  UNKNOWN:'INCONNU — échec non classé ; aucune donnée sensible affichée.'
+};
+
+export class LiveDiagnostic extends Error {
+  constructor(category) { super(messages[category] || messages.UNKNOWN); this.category = category; }
+}
+
+export function categorize(error, stage='UNKNOWN') {
+  if (error instanceof LiveDiagnostic) return error.category;
+  const code = String(error?.code || '').toUpperCase();
+  if (['28P01','28000','28P02','INVALID_PASSWORD'].includes(code)) return 'AUTH';
+  if (['42501','42502','44000'].includes(code)) return 'PERMISSION';
+  if (['42P01','42703','42883','3F000','3D000'].includes(code)) return 'MIGRATION';
+  if (code.startsWith('ERR_TLS') || code.startsWith('ERR_SSL') || code.includes('CERT') || code.includes('SSL') ||
+      ['UNABLE_TO_VERIFY_LEAF_SIGNATURE','DEPTH_ZERO_SELF_SIGNED_CERT'].includes(code)) return 'TLS';
+  if (['ENOTFOUND','EAI_AGAIN','ETIMEDOUT','ECONNREFUSED','ECONNRESET','EHOSTUNREACH','ENETUNREACH'].includes(code)) return 'NETWORK';
+  if (stage === 'FORMAT') return 'FORMAT';
+  if (stage === 'CONNECT') return 'NETWORK';
+  return messages[stage] ? stage : 'UNKNOWN';
+}
+
+export function diagnosticMessage(category) { return messages[category] || messages.UNKNOWN; }

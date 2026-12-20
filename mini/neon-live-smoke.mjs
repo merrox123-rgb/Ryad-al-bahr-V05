@@ -3,6 +3,7 @@ import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import postgres from 'postgres';
 import { passwordDigest, totpCode } from './owner-auth.mjs';
+import { LiveDiagnostic, categorize, diagnosticMessage } from './neon-live-diagnostics.mjs';
 
 const ownerId = '05000000-0000-4000-8000-000000000005';
 const password = 'MotDePasseFictif-PourTests-Uniquement';
@@ -48,17 +49,35 @@ console.log('Conservation : gestionnaire de mots de passe uniquement ; aucune sa
 
 let child;
 let sql;
+let stage = 'FORMAT';
 try {
-  const connection = await hiddenPrompt();
-  const url = new URL(connection);
+  const connection = (await hiddenPrompt()).trim();
+  let url;
+  try { url = new URL(connection); } catch { throw new LiveDiagnostic('FORMAT'); }
+  const sslMode = url.searchParams.get('sslmode');
   if (!['postgres:','postgresql:'].includes(url.protocol) || !url.hostname.endsWith('.neon.tech') ||
       url.username !== 'v05_runtime' || url.pathname !== '/neondb' || !url.password ||
-      url.searchParams.get('sslmode') !== 'require') throw Error('Connexion applicative V05 attendue.');
-  sql = postgres(connection, { max:1, connect_timeout:10, ssl:'require' });
-  const [role] = await sql`select current_user as username, v05.runtime_owner_id() as owner_id,
-    (select rolbypassrls from pg_roles where rolname=current_user) as bypass_rls`;
-  if (role?.username !== 'v05_runtime' || role.owner_id !== ownerId || role.bypass_rls) throw Error('Rôle V05 restreint non confirmé.');
+      (sslMode && !['require','verify-ca','verify-full'].includes(sslMode))) throw new LiveDiagnostic('FORMAT');
+  url.searchParams.set('sslmode','verify-full');
+  const secureConnection = url.toString();
+  stage = 'CONNECT';
+  sql = postgres(secureConnection, { max:1, connect_timeout:10, ssl:'verify-full' });
+  const [connected] = await sql`select current_user as username, current_database() as database`;
+  if (connected?.username !== 'v05_runtime' || connected.database !== 'neondb') throw new LiveDiagnostic('ROLE');
+  stage = 'MIGRATION';
+  const [role] = await sql`select v05.runtime_owner_id() as owner_id,
+    (select rolbypassrls from pg_roles where rolname=current_user) as bypass_rls,
+    (select count(*)::int from pg_policies where schemaname='v05' and roles @> array['v05_runtime']::name[]) as policies`;
+  if (role?.owner_id !== ownerId || role.bypass_rls) throw new LiveDiagnostic('ROLE');
+  if (role.policies < 9) throw new LiveDiagnostic('MIGRATION');
+  stage = 'PERMISSION';
+  const [rights] = await sql`select
+    (has_table_privilege(current_user,'v05.bookings','SELECT') and has_table_privilege(current_user,'v05.bookings','INSERT') and has_table_privilege(current_user,'v05.bookings','UPDATE')) as bookings,
+    (has_table_privilege(current_user,'v05.invitations','SELECT') and has_table_privilege(current_user,'v05.invitations','INSERT') and has_table_privilege(current_user,'v05.invitations','UPDATE')) as invitations,
+    (has_table_privilege(current_user,'v05.events','SELECT') and has_table_privilege(current_user,'v05.events','INSERT')) as events`;
+  if (!rights.bookings || !rights.invitations || !rights.events) throw new LiveDiagnostic('PERMISSION');
 
+  stage = 'SERVER';
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
   async function start() {
@@ -66,7 +85,7 @@ try {
       cwd:new URL('..', import.meta.url).pathname,
       env:{ ...process.env, V05_MINI_STATIC:'1', V05_MINI_PORT:String(port), V05_MINI_HOST:'127.0.0.1',
         V05_PUBLIC_ORIGIN:'', V05_MINI_SEED:'0', V05_SERVERLESS:'0', V05_MINI_DOCKER_LOOPBACK:'0',
-        V05_DATABASE_URL:connection, V05_OWNER_ID:ownerId, V05_OWNER_AUTH:'1',
+        V05_DATABASE_URL:secureConnection, V05_OWNER_ID:ownerId, V05_OWNER_AUTH:'1',
         V05_OWNER_PASSWORD_SCRYPT:passwordRecord, V05_OWNER_TOTP_BASE32:totpSecret },
       stdio:'ignore'
     });
@@ -75,7 +94,7 @@ try {
       try { if ((await fetch(`${origin}/api/mini/health`)).ok) return; } catch {}
       await pause(100);
     }
-    throw Error('Démarrage du serveur V05 impossible.');
+    throw new LiveDiagnostic('SERVER');
   }
   async function stop() {
     if (!child) return;
@@ -92,12 +111,13 @@ try {
   }
 
   await start();
-  if ((await api('')).status !== 401) throw Error('Accès propriétaire anonyme non refusé.');
+  stage = 'OWNER_AUTH';
+  if ((await api('')).status !== 401) throw new LiveDiagnostic('OWNER_AUTH');
   const login = await api('/owner/login','POST',{password,code:totpCode(totpSecret)});
-  if (login.status !== 200 || !login.cookie) throw Error('Connexion propriétaire fictive refusée.');
+  if (login.status !== 200 || !login.cookie) throw new LiveDiagnostic('OWNER_AUTH');
   const cookie = login.cookie.split(';')[0];
   const before = await api('', 'GET', undefined, cookie);
-  if (before.status !== 200) throw Error('Lecture propriétaire refusée.');
+  if (before.status !== 200) throw new LiveDiagnostic('OWNER_AUTH');
   const existing = before.body.bookings || [];
   let arrival, departure;
   for (let i=0;i<100;i++) {
@@ -111,26 +131,30 @@ try {
   const sample = propertyId => ({ propertyId, source:'direct', firstName:'Amina', lastName:'Fictive',
     phone:'+212600000000', email:'amina@example.invalid', arrival, departure, adults:1, children:0,
     totalMad:1500, depositMad:0, cancellation:'Conditions fictives de test.', status:'confirmed' });
+  stage = 'BOOKING';
   const harhoura = await api('/bookings','POST',sample('harhoura'),cookie);
   const marchica = await api('/bookings','POST',sample('marchica'),cookie);
-  if (harhoura.status !== 201 || marchica.status !== 201) throw Error('Création fictive dans Neon refusée.');
+  if (harhoura.status !== 201 || marchica.status !== 201) throw new LiveDiagnostic('BOOKING');
   const conflict = await api('/bookings','POST',sample('harhoura'),cookie);
-  if (conflict.status !== 400) throw Error('Chevauchement non refusé.');
+  if (conflict.status !== 400) throw new LiveDiagnostic('BOOKING');
+  stage = 'INVITATION';
   const invitation = await api('/invitations','POST',{bookingId:harhoura.body.booking.id,hours:24},cookie);
-  if (invitation.status !== 201) throw Error('Invitation Neon non créée.');
+  if (invitation.status !== 201) throw new LiveDiagnostic('INVITATION');
   const opened = await api('/open','POST',{token:invitation.body.token,code:invitation.body.code});
-  if (opened.status !== 200) throw Error('Invitation Neon non ouverte.');
+  if (opened.status !== 200) throw new LiveDiagnostic('INVITATION');
+  stage = 'PERSISTENCE';
   await stop();
   await start();
   const after = await api('', 'GET', undefined, cookie);
   if (after.status !== 200 || ![harhoura.body.booking.id,marchica.body.booking.id].every(id => after.body.bookings.some(b => b.id===id)) ||
-      !after.body.invitations.some(i => i.id===invitation.body.invitation.id && i.status==='opened')) throw Error('Persistance après redémarrage non confirmée.');
+      !after.body.invitations.some(i => i.id===invitation.body.invitation.id && i.status==='opened')) throw new LiveDiagnostic('PERSISTENCE');
   const [count] = await sql`select count(*)::int as bookings from v05.bookings where owner_id=${ownerId} and id in (${harhoura.body.booking.id},${marchica.body.booking.id})`;
-  if (count.bookings !== 2) throw Error('Écriture PostgreSQL distante non confirmée.');
+  if (count.bookings !== 2) throw new LiveDiagnostic('PERSISTENCE');
   await stop();
   console.log('PASS : 2 réservations fictives, 2 logements, chevauchement refusé, invitation ouverte, données conservées après redémarrage.');
-} catch {
-  console.error('FAIL : test V05 interrompu. Vérifiez le rôle applicatif, la connexion privée et l’état Neon. Aucun secret n’a été affiché.');
+} catch (error) {
+  console.error(`FAIL : ${diagnosticMessage(categorize(error,stage))}`);
+  console.error('Aucune connexion, valeur secrète ou donnée personnelle n’a été affichée.');
   process.exitCode = 1;
 } finally {
   if (child) { child.kill('SIGINT'); await Promise.race([new Promise(resolve=>child.once('exit',resolve)),pause(3000)]); }
