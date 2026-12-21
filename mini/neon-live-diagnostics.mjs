@@ -1,5 +1,12 @@
 const messages = {
   FORMAT:'FORMAT — collez l’URI PostgreSQL complète du rôle v05_runtime (base neondb), sans commande psql ni guillemets ; SSL requis.',
+  FORMAT_URI:'FORMAT/URI — une URI postgresql:// complète est attendue, sans commande psql ni guillemets.',
+  FORMAT_SCHEME:'FORMAT/PROTOCOLE — le préfixe doit être postgresql:// ou postgres://.',
+  FORMAT_HOST:'FORMAT/HÔTE — l’hôte doit être celui du projet Neon V05, sous neon.tech.',
+  FORMAT_ROLE:'FORMAT/RÔLE — le nom utilisateur de l’URI doit être v05_runtime.',
+  FORMAT_DB:'FORMAT/BASE — le nom de base de l’URI doit être neondb.',
+  FORMAT_PASSWORD:'FORMAT/MOT DE PASSE — l’URI ne contient pas de mot de passe ; ne collez pas le mot de passe seul.',
+  FORMAT_SSL:'FORMAT/SSL — la valeur sslmode de l’URI doit être require, verify-ca ou verify-full.',
   TLS:'TLS/SSL — la liaison chiffrée ou le certificat a été refusé.',
   NETWORK:'RÉSEAU — Neon est inaccessible depuis ce Mac ; vérifiez la connexion Internet et le pare-feu.',
   AUTH:'AUTHENTIFICATION — mot de passe, rôle ou autorisation LOGIN refusé par Neon ; ne réinitialisez rien.',
