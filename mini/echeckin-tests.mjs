@@ -18,8 +18,10 @@ test('capacités, champs facultatifs, documents et anciens liens',()=>{
   assert.throws(()=>createBooking({...sample,propertyId:'marchica',adults:4,children:1},[]),/Capacité/);
   const booking=createBooking(sample,[]);
   assert.deepEqual(primaryIssues(guest.primary),{});
+  for (const key of ['firstName','lastName','nationality','birthDate','residenceCountry','phone','documentType']) assert.equal(primaryIssues({...guest.primary,[key]:''})[`primary.${key}`],'required');
   assert.equal(primaryIssues({...guest.primary,phone:'0600000000'})['primary.phone'],'phone');
   assert.equal(primaryIssues({...guest.primary,email:'wrong'})['primary.email'],'email');
+  assert.equal(primaryIssues({...guest.primary,documentType:'other'})['primary.documentType'],'documentType');
   assert.deepEqual(validateGuest(guest,booking),guest);
   assert.throws(()=>validateGuest({...guest,adults:Array.from({length:5},()=>({firstName:'F',lastName:'F'}))},booking),e=>e.stage===1&&e.fields.occupants==='occupants');
   assert.throws(()=>validateGuest({...guest,documentFile:'synthetic.pdf'},booking),/désactivé/);
