@@ -1,9 +1,7 @@
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { properties } from './properties.mjs';
+export { properties } from './properties.mjs';
 
-export const properties = [
-  { id: 'harhoura', name: 'Ryad Al Bahr', place: 'Harhoura' },
-  { id: 'marchica', name: 'Marchica', place: 'Atalayoun, Nador' },
-];
 export const statuses = ['confirmed', 'pending', 'cancelled'];
 const hex = () => randomBytes(16).toString('hex');
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -25,6 +23,7 @@ export function validateBooking(input, bookings, editingId) {
   if (!data.firstName || !data.lastName || !data.phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) throw Error('Coordonnées incomplètes ou invalides.');
   if (!validDate(data.arrival) || !validDate(data.departure) || data.arrival >= data.departure) throw Error('Dates de séjour invalides.');
   if (!Number.isInteger(data.adults) || data.adults < 1 || !Number.isInteger(data.children) || data.children < 0) throw Error('Nombre de voyageurs invalide.');
+  if (data.adults + data.children > properties.find(p => p.id === data.propertyId).maxOccupants) throw Error('Capacité maximale du logement dépassée.');
   if (!Number.isFinite(data.totalMad) || data.totalMad < 0 || !Number.isFinite(data.depositMad) || data.depositMad < 0) throw Error('Montants invalides.');
   if (!data.cancellation || !statuses.includes(data.status)) throw Error('Conditions ou statut invalides.');
   if (data.status !== 'cancelled' && bookings.some(b => b.id !== editingId && b.status !== 'cancelled' && b.propertyId === data.propertyId && data.arrival < b.departure && b.arrival < data.departure)) throw Error('Ce logement est déjà réservé sur ces dates.');
@@ -42,8 +41,9 @@ export function createInvitation(booking, hours, now = new Date()) {
   if (!Number.isInteger(hours) || hours < 1 || hours > 720) throw Error('Expiration : entre 1 et 720 heures.');
   if (booking.status === 'cancelled') throw Error('Réservation annulée.');
   const token = randomBytes(32).toString('base64url');
-  const code = String(randomBytes(4).readUInt32BE() % 1000000).padStart(6, '0');
-  return { invitation: { id: hex(), bookingId: booking.id, tokenHash: hash(token), codeHash: hash(code), createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + hours * 3600000).toISOString(), sentAt: null, openedAt: null, revokedAt: null }, token, code };
+  // Keep a random hash in the legacy NOT NULL column; no access code is issued for new links.
+  const codeHash = hash(randomBytes(32).toString('base64url'));
+  return { invitation: { id: hex(), bookingId: booking.id, tokenHash: hash(token), codeHash, accessMode:'link', createdAt: now.toISOString(), expiresAt: new Date(now.getTime() + hours * 3600000).toISOString(), sentAt: null, openedAt: null, revokedAt: null }, token, code: null };
 }
 
 export function invitationStatus(invitation, now = new Date()) {
@@ -55,7 +55,7 @@ export function invitationStatus(invitation, now = new Date()) {
 }
 
 export function verifyInvitation(invitation, token, code, now = new Date()) {
-  return invitationStatus(invitation, now) !== 'revoked' && invitationStatus(invitation, now) !== 'expired' && safeEqual(invitation.tokenHash, hash(token)) && safeEqual(invitation.codeHash, hash(code));
+  return invitationStatus(invitation, now) !== 'revoked' && invitationStatus(invitation, now) !== 'expired' && safeEqual(invitation.tokenHash, hash(token)) && (invitation.accessMode === 'link' || safeEqual(invitation.codeHash, hash(code)));
 }
 
 export function publicInvitation(invitation, now = new Date()) {

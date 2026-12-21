@@ -141,7 +141,8 @@ async function api(req, res) {
       if (req.method === 'POST' && ['/api/mini/open','/api/mini/guest/save','/api/mini/guest/complete','/api/mini/guest/context','/api/mini/guest/accept','/api/mini/guest/sign','/api/mini/guest/prepare-sign','/api/mini/companion/accept','/api/mini/companion/sign','/api/mini/companion/prepare-sign'].includes(url.pathname)) {
         const tokenHash = createHash('sha256').update(String(input.token || '')).digest('hex');
         const invitation = data.invitations.find(i => i.tokenHash === tokenHash);
-        if (!invitation || !verifyInvitation(invitation, String(input.token || ''), String(input.code || ''))) return respond(res, 403, { error: 'Lien, code ou validité incorrect.' });
+        if (invitation && invitation.accessMode !== 'link' && !input.code && invitationStatus(invitation) !== 'revoked' && invitationStatus(invitation) !== 'expired' && url.pathname === '/api/mini/open') return respond(res, 409, { error: 'Code requis pour cette ancienne invitation.', codeRequired:true });
+        if (!invitation || !verifyInvitation(invitation, String(input.token || ''), String(input.code || ''))) return respond(res, 403, { error: 'Lien ou validité incorrect.' });
         const booking = data.bookings.find(b => b.id === invitation.bookingId);
         if (!booking || booking.status === 'cancelled') return respond(res, 403, { error: 'Réservation indisponible.' });
         const property=properties.find(p=>p.id===booking.propertyId);
@@ -157,7 +158,13 @@ async function api(req, res) {
         if (url.pathname === '/api/mini/guest/save' || url.pathname === '/api/mini/guest/complete') {
           if (invitation.signed||invitation.acceptance||data.invitations.some(i=>i.parentId===invitation.id)) return respond(res, 409, { error: 'Dossier verrouillé.' });
           rejectIdentityFields(input.guest);
-          invitation.guest = url.pathname.endsWith('complete') ? validateGuest(input.guest, booking) : validatePrimary(input.guest, booking);
+          const guest = url.pathname.endsWith('complete') ? validateGuest(input.guest, booking) : validatePrimary(input.guest, booking);
+          if (url.pathname.endsWith('complete')) {
+            const adults=guest.adults.length+1,children=guest.children.length;
+            if ((adults!==booking.adults||children!==booking.children) && data.invitations.some(i=>i.bookingId===booking.id&&i.id!==invitation.id&&(i.informationCompletedAt||i.acceptance||i.signed))) return respond(res,409,{error:'Un autre dossier a déjà fixé le nombre de voyageurs.'});
+            booking.adults=adults;booking.children=children;booking.updatedAt=new Date().toISOString();
+          }
+          invitation.guest = guest;
           invitation.guestStartedAt ||= new Date().toISOString();
           if (url.pathname.endsWith('complete')) invitation.informationCompletedAt = new Date().toISOString();
           else invitation.informationCompletedAt = null;

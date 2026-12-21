@@ -1,22 +1,24 @@
+import { properties } from './properties.mjs';
 const text = (value, max = 120) => String(value ?? '').trim().slice(0, max);
 const isoDate = value => { const date = new Date(`${value}T00:00:00Z`); return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; };
 const email = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 export function primaryIssues(primary = {}) {
   const issues = {};
-  for (const key of ['firstName','lastName','nationality','residenceCountry','residenceCity','phone','email','documentType']) if (!String(primary[key] ?? '').trim()) issues[`primary.${key}`] = 'required';
+  for (const key of ['firstName','lastName','nationality','residenceCountry','phone','documentType']) if (!String(primary[key] ?? '').trim()) issues[`primary.${key}`] = 'required';
   const birthDate = String(primary.birthDate ?? '').trim();
   if (!birthDate) issues['primary.birthDate'] = 'required';
   else if (!isoDate(birthDate)) issues['primary.birthDate'] = 'date';
   else if (birthDate >= new Date().toISOString().slice(0, 10)) issues['primary.birthDate'] = 'pastDate';
   if (primary.email && !email(String(primary.email).trim())) issues['primary.email'] = 'email';
-  if (primary.documentType && !['cin','passport','other'].includes(primary.documentType)) issues['primary.documentType'] = 'documentType';
+  if (primary.phone && !/^\+[1-9]\d{6,14}$/.test(String(primary.phone).replace(/[\s().-]/g,''))) issues['primary.phone'] = 'phone';
+  if (primary.documentType && !['cin','passport'].includes(primary.documentType)) issues['primary.documentType'] = 'documentType';
   return issues;
 }
 export function companionIssues(guest = {}, booking = {}) {
   const issues = {};
   const adults = Array.isArray(guest.adults) ? guest.adults : [];
   const children = Array.isArray(guest.children) ? guest.children : [];
-  if (adults.length !== booking.adults - 1 || children.length !== booking.children) issues.occupants = 'occupants';
+  if (adults.length + children.length + 1 > (properties.find(p=>p.id===booking.propertyId)?.maxOccupants || 0)) issues.occupants = 'occupants';
   adults.forEach((adult, index) => {
     if (!String(adult.firstName ?? '').trim()) issues[`adults.${index}.firstName`] = 'required';
     if (!String(adult.lastName ?? '').trim()) issues[`adults.${index}.lastName`] = 'required';
@@ -42,7 +44,7 @@ export function normalizeGuest(input, booking) {
   const primary = input.primary || {};
   const adults = Array.isArray(input.adults) ? input.adults : [];
   const children = Array.isArray(input.children) ? input.children : [];
-  if (adults.length !== booking.adults - 1 || children.length !== booking.children) throw Error('Le nombre d’occupants ne correspond pas à la réservation.');
+  if (adults.length + children.length + 1 > (properties.find(p=>p.id===booking.propertyId)?.maxOccupants || 0)) throw new GuestFieldsError(1,{occupants:'occupants'});
   const result = {
     primary: { firstName:text(primary.firstName), lastName:text(primary.lastName), nationality:text(primary.nationality), birthDate:text(primary.birthDate,10), residenceCountry:text(primary.residenceCountry), residenceCity:text(primary.residenceCity), phone:text(primary.phone,40), email:text(primary.email,160), documentType:text(primary.documentType,20) },
     adults:adults.map(a=>({ firstName:text(a.firstName), lastName:text(a.lastName), email:text(a.email,160), signatureRequired:Boolean(a.signatureRequired) })),

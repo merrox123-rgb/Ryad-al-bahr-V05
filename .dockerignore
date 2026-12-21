@@ -9,6 +9,7 @@
 !src/**
 !mini/
 !mini/domain.mjs
+!mini/properties.mjs
 !mini/guest.mjs
 !mini/guest.d.mts
 !mini/agreement.mjs

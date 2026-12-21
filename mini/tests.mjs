@@ -57,11 +57,11 @@ test('réservation, référence, chevauchement et modification', () => {
   assert.doesNotThrow(()=>validateBooking(sample,[a],a.id));
   assert.throws(()=>validateBooking({...sample,departure:sample.arrival},[],undefined),/Dates/);
 });
-test('invitation, code distinct, expiration, révocation', () => {
+test('invitation par lien, expiration, révocation et ancien code', () => {
   const booking=createBooking(sample,[]); const {invitation,token,code}=createInvitation(booking,24,new Date('2027-01-01T00:00:00Z'));
   assert.equal(invitation.status,undefined); assert.equal(invitationStatus(invitation,new Date('2027-01-01T01:00:00Z')),'prepared');
   assert.equal(verifyInvitation(invitation,token,code,new Date('2027-01-01T01:00:00Z')),true);
-  assert.equal(verifyInvitation(invitation,token,'000000',new Date('2027-01-01T01:00:00Z')),false);
+  assert.equal(code,null); assert.equal(verifyInvitation(invitation,token,'',new Date('2027-01-01T01:00:00Z')),true); assert.equal(verifyInvitation(invitation,'invalid','',new Date('2027-01-01T01:00:00Z')),false);
   assert.equal(invitationStatus(invitation,new Date('2027-01-02T00:00:00Z')),'expired');
   invitation.revokedAt='2027-01-01T02:00:00Z'; assert.equal(verifyInvitation(invitation,token,code,new Date('2027-01-01T03:00:00Z')),false);
 });
@@ -85,7 +85,7 @@ test('API locale : brouillon, envoi manuel, ouverture, renouvellement', async t 
   const dir=await mkdtemp(join(tmpdir(),'v05-mini-')); const port=45000+Math.floor(Math.random()*1000); const origin=`http://127.0.0.1:${port}`;
   const child=spawn(process.execPath,['mini/server.mjs'],{cwd:join(import.meta.dirname,'..'),env:{...process.env,V05_MINI_PORT:String(port),V05_MINI_DATA_PATH:join(dir,'data.json')},stdio:'ignore'});
   t.after(async()=>{child.kill('SIGINT');await rm(dir,{recursive:true,force:true})});
-  for(let i=0;i<80;i++){try{const res=await fetch(`${origin}/api/mini`);if(res.ok)break;}catch{}await new Promise(r=>setTimeout(r,100))}
+  for(let i=0;i<200;i++){try{const res=await fetch(`${origin}/api/mini`);if(res.ok)break;}catch{}await new Promise(r=>setTimeout(r,100))}
   async function req(path='',method='GET',body){const res=await fetch(`${origin}/api/mini${path}`,{method,headers:body?{'Content-Type':'application/json',Origin:origin}:method==='GET'?{}:{Origin:origin},body:body?JSON.stringify(body):undefined});return {status:res.status,data:await res.json()}}
   const booking=(await req('/bookings','POST',sample)).data.booking;
   assert.ok(booking.reference.startsWith('RAB-'));
@@ -93,12 +93,12 @@ test('API locale : brouillon, envoi manuel, ouverture, renouvellement', async t 
   const created=(await req('/invitations','POST',{bookingId:booking.id,hours:24})).data;
   assert.equal(created.invitation.status,'prepared');
   const list=(await req()).data; assert.equal(list.invitations[0].status,'prepared'); assert.equal('tokenHash' in list.invitations[0],false);
-  assert.equal((await req('/open','POST',{token:created.token,code:'000000'})).status,403);
+  assert.equal(created.code,null);assert.equal((await req('/open','POST',{token:'invalid'})).status,403);
   assert.equal((await req(`/invitations/${created.invitation.id}/sent`,'PATCH')).data.invitation.status,'sent');
   assert.equal((await req('/open','POST',{token:created.token,code:created.code})).data.booking.reference,booking.reference);
   const guest={primary:{firstName:'Amina',lastName:'Fictive',nationality:'Marocaine',birthDate:'1990-05-02',residenceCountry:'Maroc',residenceCity:'Rabat',phone:'+212600000000',email:'amina@example.invalid',documentType:'cin'},adults:[{firstName:'Karim',lastName:'Exemple',email:'karim@example.invalid',signatureRequired:false}],children:[{firstName:'Lina',lastName:''}]};
   const premature=(await req('/guest/save','POST',{token:created.token,code:created.code,guest:{...guest,primary:{...guest.primary,birthDate:'2099-01-01',email:''}}}));
-  assert.equal(premature.status,422);assert.equal(premature.data.stage,2);assert.equal(premature.data.fields['primary.birthDate'],'pastDate');assert.equal(premature.data.fields['primary.email'],'required');
+  assert.equal(premature.status,422);assert.equal(premature.data.stage,2);assert.equal(premature.data.fields['primary.birthDate'],'pastDate');assert.equal(premature.data.fields['primary.email'],undefined);
   assert.equal((await req('/open','POST',{token:created.token,code:created.code})).data.guest,null);
   assert.equal((await req('/guest/save','POST',{token:created.token,code:created.code,guest})).data.progress,'started');
   const invalidComplete=await req('/guest/complete','POST',{token:created.token,code:created.code,guest:{...guest,primary:{...guest.primary,birthDate:''}}});
@@ -114,7 +114,7 @@ test('API locale : brouillon, envoi manuel, ouverture, renouvellement', async t 
   assert.equal((await req()).data.invitations[0].status,'opened');
   const renewed=(await req(`/invitations/${created.invitation.id}/renew`,'POST',{hours:72})).data;
   assert.equal(renewed.invitation.status,'prepared');
-  assert.notEqual(renewed.token,created.token); assert.notEqual(renewed.code,created.code);
+  assert.notEqual(renewed.token,created.token); assert.equal(renewed.code,null);
   assert.equal((await req('/open','POST',{token:created.token,code:created.code})).status,403);
   assert.equal((await req(`/invitations/${renewed.invitation.id}/revoke`,'PATCH')).data.invitation.status,'revoked');
   assert.equal((await req('/open','POST',{token:renewed.token,code:renewed.code})).status,403);
