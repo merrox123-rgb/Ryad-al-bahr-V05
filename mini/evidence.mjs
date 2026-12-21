@@ -9,6 +9,9 @@ import { properties } from './domain.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const assetPath = name => process.env.V05_SERVERLESS === '1'
+  ? resolve(process.env.LAMBDA_TASK_ROOT || process.cwd(), 'mini', name)
+  : resolve(dirname(fileURLToPath(import.meta.url)), name);
 export const contractReference = (booking, signed) => `CONTRAT-${booking.reference}-${signed.id.toUpperCase()}`;
 
 export function signedRecord(data, invitation) {
@@ -63,7 +66,7 @@ function html(record, embeddedArabicFont = '') {
 export async function renderPdf(record) {
   const serverless = process.env.V05_SERVERLESS === '1';
   const binary = serverless ? (await import('@sparticuz/chromium')).default : null;
-  const embeddedArabicFont = serverless ? (await readFile(resolve(dirname(fileURLToPath(import.meta.url)), 'fonts/NotoNaskhArabic-Regular.ttf'))).toString('base64') : '';
+  const embeddedArabicFont = serverless ? (await readFile(assetPath('fonts/NotoNaskhArabic-Regular.ttf'))).toString('base64') : '';
   const browser = await chromium.launch({
     executablePath: serverless ? await binary.executablePath() : process.env.V05_MINI_CHROMIUM_PATH || (process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'/usr/bin/chromium'),
     ...(serverless ? { args: binary.args } : {}),
@@ -122,7 +125,7 @@ export async function evidenceBundle(data, invitation) {
   }
   files['dossier.json']=JSON.stringify({schema:'ryad-v05-mini-evidence-1',complete:members.length===1+(root.guest?.adults||[]).filter(a=>a.signatureRequired).length,records},null,2)+'\n';
   files['README.txt']='RYAD AL BAHR V05 MINI — DOSSIER DE PREUVES LOCAL\nDonnées fictives uniquement. Signature électronique simple ; aucun horodatage certifié ni vérification d’identité.\nLes PDF contiennent les versions acceptées. dossier.json conserve les instantanés et événements.\nAprès extraction, exécuter : node verifier.mjs\nConserver séparément l’empreinte SHA-256 de l’archive pour détecter un remplacement complet.\n';
-  files['verifier.mjs']=await readFile(resolve(dirname(fileURLToPath(import.meta.url)),'verify-export.mjs'));
+  files['verifier.mjs']=await readFile(assetPath('verify-export.mjs'));
   const manifest={schema:'ryad-v05-mini-manifest-1',files:Object.fromEntries(Object.entries(files).map(([name,bytes])=>[name,sha(bytes)]))};
   files['manifest.json']=JSON.stringify(manifest,null,2)+'\n';
   const bundle=tar(files);

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createBooking, createInvitation, invitationStatus, publicInvitation, validateBooking, verifyInvitation, properties } from './domain.mjs';
 import { PNG } from 'pngjs';
 import { contractFor, defaultRules, makeReceipt } from './agreement.mjs';
@@ -27,6 +27,15 @@ test('lot 5 : PDF arabe, dossier autonome, altération et ancien reçu', async t
   if(process.platform==='darwin'){const pdfPath=join(dir,'arabic.pdf');await writeFile(pdfPath,pdf);assert.match(execFileSync('swift',[join(import.meta.dirname,'check-pdf.swift'),pdfPath],{encoding:'utf8'}),/PASS PDF arabe/);}
   const bundle=await evidenceBundle(data,invitation);const archive=join(dir,'preuves.tar.gz');await writeFile(archive,bundle.bundle);
   assert.equal(verifyEvidenceArchive(bundle.bundle, invitation.signed.pdfSha256).records,1);
+  const previousServerless=process.env.V05_SERVERLESS, previousTaskRoot=process.env.LAMBDA_TASK_ROOT;
+  try {
+    process.env.V05_SERVERLESS='1';process.env.LAMBDA_TASK_ROOT=resolve(import.meta.dirname,'..');
+    const serverlessBundle=await evidenceBundle(data,invitation);
+    assert.equal(verifyEvidenceArchive(serverlessBundle.bundle, invitation.signed.pdfSha256).records,1);
+  } finally {
+    if(previousServerless===undefined)delete process.env.V05_SERVERLESS;else process.env.V05_SERVERLESS=previousServerless;
+    if(previousTaskRoot===undefined)delete process.env.LAMBDA_TASK_ROOT;else process.env.LAMBDA_TASK_ROOT=previousTaskRoot;
+  }
   assert.throws(()=>verifyEvidenceArchive(bundle.bundle,'0'.repeat(64)),/PDF signé absent/);
   const damaged=Buffer.from(bundle.bundle);damaged[Math.floor(damaged.length/2)]^=1;
   assert.throws(()=>verifyEvidenceArchive(damaged,invitation.signed.pdfSha256));

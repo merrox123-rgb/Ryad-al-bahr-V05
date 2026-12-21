@@ -10,7 +10,7 @@ NODE_VERSION = "24"
 directory = "v05-netlify/functions"
 node_bundler = "esbuild"
 external_node_modules = ["postgres", "playwright-core", "@sparticuz/chromium"]
-included_files = ["mini/fonts/*", "node_modules/@sparticuz/chromium/bin/*"]
+included_files = ["mini/fonts/*", "mini/verify-export.mjs", "node_modules/@sparticuz/chromium/bin/*"]
 
 [[headers]]
 for = "/mini.html"
