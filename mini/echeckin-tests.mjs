@@ -5,8 +5,9 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createBooking, createInvitation, verifyInvitation } from './domain.mjs';
+import { createBooking, createInvitation, createQuickBooking, validateQuickBooking, verifyInvitation } from './domain.mjs';
 import { primaryIssues, validateGuest } from './guest.mjs';
+import { contractFor } from './agreement.mjs';
 
 const sample = { propertyId:'harhoura',source:'direct',firstName:'Test',lastName:'Fictif',phone:'+212600000000',email:'test@example.invalid',arrival:'2027-07-10',departure:'2027-07-12',adults:2,children:1,totalMad:1000,depositMad:0,cancellation:'Conditions fictives.',status:'confirmed' };
 const guest = { primary:{firstName:'Test',lastName:'Fictif',nationality:'Marocaine',birthDate:'1990-01-02',residenceCountry:'Maroc',residenceCity:'',phone:'+212 600 000 000',email:'',documentType:'cin'},adults:[],children:[] };
@@ -33,13 +34,48 @@ test('capacités, champs facultatifs, documents et anciens liens',()=>{
   assert.equal(verifyInvitation(legacy,token,'123456',new Date('2027-01-01T01:00:00Z')),true);
 });
 
+test('création rapide : cinq champs, provenance, disponibilité et contrat sans montant inventé',()=>{
+  const input={propertyId:'harhoura',source:'booking',firstName:'  Salma  ',arrival:'2027-08-10',departure:'2027-08-14'};
+  const booking=createQuickBooking(input,[]);
+  assert.equal(booking.firstName,'Salma');assert.equal(booking.lastName,'');assert.equal(booking.adults,null);assert.equal(booking.totalMad,null);
+  assert.equal(booking.quickCheckin,true);assert.ok(booking.reference.startsWith('RAB-'));
+  for(const lang of ['fr','en','ar']){
+    const contract=contractFor({...booking,adults:1,children:0},{primary:{firstName:'Nadia',lastName:'Fictive'}},{name:'Ryad Al Bahr',place:'Harhoura'},lang);
+    assert.ok(contract.text.every(line=>!line.includes('null')&&!line.includes('undefined')));
+    assert.ok(contract.text.some(line=>line.includes({fr:'non renseigné',en:'not specified',ar:'غير مذكور'}[lang])));
+  }
+  assert.throws(()=>createQuickBooking(input,[booking]),/déjà réservé/);
+  assert.doesNotThrow(()=>createQuickBooking({...input,propertyId:'marchica'},[booking]));
+  assert.doesNotThrow(()=>createQuickBooking({...input,arrival:booking.departure,departure:'2027-08-16'},[booking]));
+  for(const key of ['propertyId','source','firstName','arrival','departure'])assert.throws(()=>validateQuickBooking({...input,[key]:''},[]));
+  assert.throws(()=>validateQuickBooking({...input,source:'unknown'},[]),/Provenance/);
+});
+
 test('API : lien direct, compteurs côté serveur et persistance fictive',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'v05-echeckin-'));const port=48000+Math.floor(Math.random()*1000);const origin=`http://127.0.0.1:${port}`;
   const child=spawn(process.execPath,['mini/server.mjs'],{cwd:join(import.meta.dirname,'..'),env:{...process.env,V05_MINI_HOST:'127.0.0.1',V05_MINI_PORT:String(port),V05_MINI_DATA_PATH:join(dir,'data.json')},stdio:'ignore'});
   t.after(async()=>{child.kill('SIGINT');await rm(dir,{recursive:true,force:true})});
   for(let i=0;i<200;i++){try{if((await fetch(`${origin}/api/mini/health`)).ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
-  async function req(path,body){const r=await fetch(`${origin}/api/mini/${path}`,{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)});return {status:r.status,data:await r.json()}}
+  async function req(path,body,method='POST'){const r=await fetch(`${origin}/api/mini/${path}`,{method,headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)});return {status:r.status,data:await r.json()}}
   const booking=(await req('bookings',sample)).data.booking;
+  const quickInput={propertyId:'marchica',source:'other',firstName:'Nadia',arrival:'2027-08-10',departure:'2027-08-12'};
+  const quick=await req('checkin-links',quickInput);
+  assert.equal(quick.status,201);assert.equal(quick.data.code,null);assert.equal(quick.data.booking.lastName,'');
+  assert.equal(quick.data.booking.adults,null);assert.equal(quick.data.invitation.status,'prepared');
+  assert.equal('tokenHash' in quick.data.invitation,false);
+  const before=JSON.parse(await readFile(join(dir,'data.json'),'utf8'));
+  assert.equal(before.bookings.length,2);assert.equal(before.invitations.length,1);
+  assert.equal((await req('checkin-links',quickInput)).status,400);
+  const after=JSON.parse(await readFile(join(dir,'data.json'),'utf8'));
+  assert.equal(after.bookings.length,2);assert.equal(after.invitations.length,1);
+  assert.equal((await req('open',{token:quick.data.token})).data.booking.reference,quick.data.booking.reference);
+  assert.equal((await req('guest/complete',{token:quick.data.token,guest:{...guest,primary:{...guest.primary,firstName:'Nadia'}}})).status,200);
+  assert.equal((await req('open',{token:quick.data.token})).data.booking.adults,1);
+  assert.equal((await req(`invitations/${quick.data.invitation.id}/revoke`,{},'PATCH')).status,200);
+  assert.equal((await req('open',{token:quick.data.token})).status,403);
+  const renewed=await req(`invitations/${quick.data.invitation.id}/renew`,{hours:72});
+  assert.equal(renewed.status,201);assert.notEqual(renewed.data.token,quick.data.token);
+  assert.equal((await req('open',{token:renewed.data.token})).status,200);
   const first=(await req('invitations',{bookingId:booking.id,hours:24})).data;
   const second=(await req('invitations',{bookingId:booking.id,hours:24})).data;
   const old=(await req('invitations',{bookingId:booking.id,hours:24})).data;

@@ -71,6 +71,10 @@ test('PostgreSQL V05 : réservation et invitation persistent après redémarrage
   const login=await call('/owner/login','POST',{password,code:totpCode(totpSecret)});
   assert.equal(login.status,200);
   const cookie=login.cookie.split(';')[0];
+  const quick=await call('/checkin-links','POST',{propertyId:'marchica',source:'booking',firstName:'Nadia',arrival:'2027-06-10',departure:'2027-06-12'},cookie);
+  assert.equal(quick.status,201,JSON.stringify(quick.body));
+  assert.equal(quick.body.booking.adults,null);
+  assert.equal((await call('/open','POST',{token:quick.body.token})).status,200);
   const created=await call('/bookings','POST',sample,cookie);
   assert.equal(created.status,201,JSON.stringify(created.body));
   const id=created.body.booking.id;
@@ -115,6 +119,8 @@ test('PostgreSQL V05 : réservation et invitation persistent après redémarrage
   assert.equal(after.status,200,JSON.stringify(after.body));
   assert.equal(after.body.bookings.filter(b=>b.id===id).length,1);
   assert.equal(after.body.invitations.filter(i=>i.id===invite.body.invitation.id).length,1);
+  assert.equal(after.body.bookings.find(b=>b.id===quick.body.booking.id).adults,null);
+  assert.equal(after.body.invitations.filter(i=>i.id===quick.body.invitation.id).length,1);
   const evidence=await call(`/evidence/${invite.body.invitation.id}/check`,'GET',undefined,relogin.cookie.split(';')[0]);
   assert.equal(evidence.status,200,JSON.stringify(evidence.body));
   assert.equal(evidence.body.valid,true);
@@ -141,7 +147,7 @@ test('PostgreSQL V05 : réservation et invitation persistent après redémarrage
   await assert.rejects(restoreEncryptedPostgresBackupToEmpty({databaseUrl:restoreUrl,ownerId,archive,passphrase:'Autre phrase synthétique longue et incorrecte'}));
   await assert.rejects(restoreEncryptedPostgresBackupToEmpty({databaseUrl:restoreUrl,ownerId:'11111111-1111-4111-8111-111111111111',archive,passphrase:phrase}),/autre propriétaire/);
   const result=await restoreEncryptedPostgresBackupToEmpty({databaseUrl:restoreUrl,ownerId,archive,passphrase:phrase});
-  assert.equal(result.bookings,1);
-  assert.equal(result.invitations,1);
+  assert.equal(result.bookings,2);
+  assert.equal(result.invitations,2);
   await assert.rejects(restoreEncryptedPostgresBackupToEmpty({databaseUrl:restoreUrl,ownerId,archive,passphrase:phrase}),/base cible non vide/);
 });

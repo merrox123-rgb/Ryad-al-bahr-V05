@@ -4,7 +4,7 @@ import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { createBooking, createInvitation, invitationStatus, properties, publicInvitation, validateBooking, verifyInvitation } from './domain.mjs';
+import { createBooking, createInvitation, createQuickBooking, invitationStatus, properties, publicInvitation, validateBooking, validateQuickBooking, verifyInvitation } from './domain.mjs';
 import { validatePrimary, validateGuest, rejectIdentityFields } from './guest.mjs';
 import { activeRules, contractFor, contractDigest, currentDigest, confirmSignature, defaultRules, newRuleVersion, prepareSignature, validatePledges } from './agreement.mjs';
 import { attachPdf, contractReference, evidenceBundle, pdfFor, signedRecord } from './evidence.mjs';
@@ -87,13 +87,21 @@ async function api(req, res) {
     return await serialized(async () => {
       const data = await readData();
       const parts = url.pathname.split('/').filter(Boolean);
+      if (req.method === 'POST' && url.pathname === '/api/mini/checkin-links') {
+        const booking = createQuickBooking(input, data.bookings);
+        const created = createInvitation(booking, 72);
+        data.bookings.unshift(booking);
+        data.invitations.unshift(created.invitation);
+        await saveData(data);
+        return respond(res, 201, { booking, invitation:publicInvitation(created.invitation), token:created.token, code:null });
+      }
       if (req.method === 'POST' && url.pathname === '/api/mini/bookings') {
         const booking = createBooking(input, data.bookings); data.bookings.unshift(booking); await saveData(data); return respond(res, 201, { booking });
       }
       if (req.method === 'PATCH' && parts.length === 4 && parts[2] === 'bookings') {
         const booking = data.bookings.find(b => b.id === parts[3]); if (!booking) return respond(res, 404, { error: 'Réservation introuvable.' });
         if (data.invitations.some(i=>i.bookingId===booking.id&&i.signed)) return respond(res,409,{error:'Un dossier signé verrouille cette réservation.'});
-        Object.assign(booking, validateBooking(input, data.bookings, booking.id), { updatedAt: new Date().toISOString() });
+        Object.assign(booking, booking.quickCheckin ? validateQuickBooking(input, data.bookings, booking.id) : validateBooking(input, data.bookings, booking.id), { updatedAt: new Date().toISOString() });
         for(const invitation of data.invitations.filter(i=>i.bookingId===booking.id&&!i.signed&&i.signatureIntent)){invitation.signatureIntent=null;invitation.events||=[];invitation.events.push({type:'confirmation_invalidated',at:new Date().toISOString(),reason:'booking_updated'});}
         if (booking.status === 'cancelled') for (const invitation of data.invitations.filter(i => i.bookingId === booking.id && !i.revokedAt)) invitation.revokedAt = new Date().toISOString();
         await saveData(data); return respond(res, 200, { booking });

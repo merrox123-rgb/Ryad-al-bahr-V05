@@ -92,6 +92,7 @@ test('API SECURE locale : démarrage fermé, propriétaire protégé et voyageur
   const get=(path,cookie)=>fetch(`${origin}/api/mini${path}`,{headers:cookie?{Cookie:cookie}:{}});
   const post=(path,data,cookie)=>fetch(`${origin}/api/mini${path}`,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(data)});
   assert.equal((await get('')).status,401);
+  assert.equal((await post('/checkin-links',{propertyId:'harhoura',source:'direct',firstName:'Test',arrival:'2027-10-01',departure:'2027-10-02'})).status,401);
   const hostStatus=await new Promise((resolve,reject)=>http.get(`${origin}/api/mini/health`,{headers:{Host:'autre.example.invalid'}},res=>{res.resume();resolve(res.statusCode)}).on('error',reject));
   assert.equal(hostStatus,403);
   assert.equal((await get('/owner/session')).status,200);

@@ -7,6 +7,30 @@ const hex = () => randomBytes(16).toString('hex');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const safeEqual = (a, b) => timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
 const validDate = value => { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false; const date = new Date(`${value}T00:00:00Z`); return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value; };
+const sources = ['airbnb', 'booking', 'direct', 'other'];
+const available = (data, bookings, editingId) => {
+  if (bookings.some(b => b.id !== editingId && b.status !== 'cancelled' && b.propertyId === data.propertyId && data.arrival < b.departure && b.arrival < data.departure)) throw Error('Ce logement est déjà réservé sur ces dates.');
+};
+const referenceFor = (bookings, now) => {
+  let reference;
+  do { reference = `RAB-${now.toISOString().slice(0, 10).replaceAll('-', '')}-${randomBytes(4).toString('hex').toUpperCase()}`; } while (bookings.some(b => b.reference === reference));
+  return reference;
+};
+
+export function validateQuickBooking(input, bookings, editingId) {
+  const data = { propertyId:String(input.propertyId || ''), source:String(input.source || ''), firstName:String(input.firstName || '').trim(), arrival:String(input.arrival || ''), departure:String(input.departure || '') };
+  if (!properties.some(p => p.id === data.propertyId)) throw Error('Logement invalide.');
+  if (!sources.includes(data.source)) throw Error('Provenance invalide.');
+  if (!data.firstName) throw Error('Prénom du voyageur requis.');
+  if (!validDate(data.arrival) || !validDate(data.departure) || data.arrival >= data.departure) throw Error('Dates de séjour invalides.');
+  available(data, bookings, editingId);
+  return data;
+}
+
+export function createQuickBooking(input, bookings, now = new Date()) {
+  const data = validateQuickBooking(input, bookings);
+  return { ...data, id:hex(), reference:referenceFor(bookings, now), lastName:'', phone:'', email:'', adults:null, children:null, totalMad:null, depositMad:null, cancellation:'', status:'confirmed', quickCheckin:true, createdAt:now.toISOString(), updatedAt:now.toISOString() };
+}
 
 export function validateBooking(input, bookings, editingId) {
   const data = {
@@ -19,22 +43,20 @@ export function validateBooking(input, bookings, editingId) {
     cancellation: String(input.cancellation || '').trim(), status: String(input.status || 'confirmed'),
   };
   if (!properties.some(p => p.id === data.propertyId)) throw Error('Logement invalide.');
-  if (!['airbnb', 'direct'].includes(data.source)) throw Error('Provenance invalide.');
+  if (!sources.includes(data.source)) throw Error('Provenance invalide.');
   if (!data.firstName || !data.lastName || !data.phone || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) throw Error('Coordonnées incomplètes ou invalides.');
   if (!validDate(data.arrival) || !validDate(data.departure) || data.arrival >= data.departure) throw Error('Dates de séjour invalides.');
   if (!Number.isInteger(data.adults) || data.adults < 1 || !Number.isInteger(data.children) || data.children < 0) throw Error('Nombre de voyageurs invalide.');
   if (data.adults + data.children > properties.find(p => p.id === data.propertyId).maxOccupants) throw Error('Capacité maximale du logement dépassée.');
   if (!Number.isFinite(data.totalMad) || data.totalMad < 0 || !Number.isFinite(data.depositMad) || data.depositMad < 0) throw Error('Montants invalides.');
   if (!data.cancellation || !statuses.includes(data.status)) throw Error('Conditions ou statut invalides.');
-  if (data.status !== 'cancelled' && bookings.some(b => b.id !== editingId && b.status !== 'cancelled' && b.propertyId === data.propertyId && data.arrival < b.departure && b.arrival < data.departure)) throw Error('Ce logement est déjà réservé sur ces dates.');
+  if (data.status !== 'cancelled') available(data, bookings, editingId);
   return data;
 }
 
 export function createBooking(input, bookings, now = new Date()) {
   const data = validateBooking(input, bookings);
-  let reference;
-  do { reference = `RAB-${now.toISOString().slice(0, 10).replaceAll('-', '')}-${randomBytes(4).toString('hex').toUpperCase()}`; } while (bookings.some(b => b.reference === reference));
-  return { ...data, id: hex(), reference, createdAt: now.toISOString(), updatedAt: now.toISOString() };
+  return { ...data, id: hex(), reference:referenceFor(bookings, now), createdAt: now.toISOString(), updatedAt: now.toISOString() };
 }
 
 export function createInvitation(booking, hours, now = new Date()) {
