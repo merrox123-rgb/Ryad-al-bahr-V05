@@ -45,7 +45,7 @@ test('propriétaire mobile : cinq champs, lien immédiat, voyageur prérempli et
   assert.equal(await guest.locator('.occupant-row output').first().textContent(),'1');
   await guest.getByRole('button',{name:'adultes +'}).click();
   await guest.getByRole('button',{name:'enfants +'}).click();
-  await guest.locator('.portal-card button.portal-primary').click();
+  await guest.getByRole('button',{name:'En famille'}).click();await guest.getByRole('button',{name:'Oui',exact:true}).click();await guest.locator('.portal-card button.portal-primary').click();
   assert.equal(await guest.locator('.portal-fields input').first().inputValue(),'Nadia');
   await guest.locator('.portal-fields input').first().fill('Nadia corrigé');
   assert.equal(await guest.locator('.portal-fields input').first().inputValue(),'Nadia corrigé');

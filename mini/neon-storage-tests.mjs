@@ -87,7 +87,7 @@ test('PostgreSQL V05 : réservation et invitation persistent après redémarrage
   assert.ok(Number(eventCount)>0,'Ouverture enregistrée dans le journal SQL append-only.');
   const alteredEvent=spawnSync('docker',['exec',container,'psql','-U','postgres','-v','ON_ERROR_STOP=1','-c',`update v05.events set event_type='altered' where invitation_id='${inviteUuid}'`],{encoding:'utf8'});
   assert.match(alteredEvent.stderr,/Journal immuable/);
-  const guest={primary:{firstName:'Amina',lastName:'Fictive',nationality:'Marocaine',birthDate:'1990-05-02',residenceCountry:'Maroc',residenceCity:'Rabat',phone:'+212600000000',email:'amina@example.invalid',documentType:'cin'},adults:[],children:[]};
+  const guest={groupTravel:'solo',childrenOwn:'',primary:{firstName:'Amina',lastName:'Fictive',nationality:'Marocaine',birthDate:'1990-05-02',residenceCountry:'Maroc',residenceCity:'Rabat',phone:'+212600000000',email:'amina@example.invalid',documentType:'cin'},adults:[],children:[]};
   const inviteAuth={token:invite.body.token,code:invite.body.code};
   assert.equal((await call('/guest/complete','POST',{...inviteAuth,guest,lang:'fr'})).status,200);
   const context=await call('/guest/context','POST',{...inviteAuth,lang:'fr'});

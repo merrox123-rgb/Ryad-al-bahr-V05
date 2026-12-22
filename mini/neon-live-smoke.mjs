@@ -156,7 +156,7 @@ try {
   if (count.bookings !== 2) throw new LiveDiagnostic('PERSISTENCE');
   stage = 'SIGNATURE';
   const auth = { token:invitation.body.token, code:invitation.body.code };
-  const guest = { primary:{ firstName:'Amina', lastName:'Fictive', nationality:'Marocaine', birthDate:'1990-05-02', residenceCountry:'Maroc', residenceCity:'Rabat', phone:'+212600000000', email:'amina@example.invalid', documentType:'cin' }, adults:[], children:[] };
+  const guest = { groupTravel:'solo',childrenOwn:'',primary:{ firstName:'Amina', lastName:'Fictive', nationality:'Marocaine', birthDate:'1990-05-02', residenceCountry:'Maroc', residenceCity:'Rabat', phone:'+212600000000', email:'amina@example.invalid', documentType:'cin' }, adults:[], children:[] };
   const completed = await api('/guest/complete','POST',{...auth,guest,lang:'fr'});
   if (completed.status !== 200) throw new LiveDiagnostic('SIGNATURE');
   const context = await api('/guest/context','POST',{...auth,lang:'fr'});

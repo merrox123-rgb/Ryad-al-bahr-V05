@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+import { PNG } from 'pngjs';
+
+test('groupe et certificat en démonstration sur iPhone FR/AR/EN',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'v05-group-')),port=51000+Math.floor(Math.random()*1000),origin=`http://127.0.0.1:${port}`;
+  const server=spawn(process.execPath,['mini/server.mjs'],{cwd:join(import.meta.dirname,'..'),env:{...process.env,V05_MINI_STATIC:'1',V05_MINI_PORT:String(port),V05_MINI_DATA_PATH:join(dir,'data.json')},stdio:'ignore'});
+  t.after(async()=>{server.kill('SIGINT');await rm(dir,{recursive:true,force:true})});
+  for(let i=0;i<100;i++){try{if((await fetch(`${origin}/api/mini/health`)).ok)break}catch{}await new Promise(r=>setTimeout(r,100))}
+  const create=async(arrival,propertyId='harhoura')=>{
+    const r=await fetch(`${origin}/api/mini/checkin-links`,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({propertyId,source:'direct',firstName:'Nadia',arrival,departure:arrival.slice(0,8)+String(Number(arrival.slice(8))+2).padStart(2,'0')})});
+    assert.equal(r.status,201);return r.json();
+  };
+  const first=await create('2027-09-10');
+  const browser=await chromium.launch({executablePath:process.env.V05_MINI_CHROMIUM_PATH||'/usr/bin/chromium',headless:true});t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:390,height:844}});await page.goto(`${origin}/mini.html#invite=${first.token}`);
+  await page.locator('.group-choice').first().waitFor();
+  assert.equal(await page.locator('.group-choice button[aria-pressed=true]').count(),0);
+  await page.locator('.portal-card button.portal-primary').click();await page.getByRole('alert').filter({hasText:'Ce champ est obligatoire'}).waitFor();
+  await page.getByRole('button',{name:'adultes +'}).click();await page.getByRole('button',{name:'En couple'}).click();
+  await page.getByLabel('Language').selectOption('ar');assert.equal(await page.locator('.portal').getAttribute('dir'),'rtl');assert.equal(await page.getByRole('button',{name:'كزوجين'}).getAttribute('aria-pressed'),'true');
+  await page.getByLabel('Language').selectOption('en');assert.equal(await page.getByRole('button',{name:'As a couple'}).getAttribute('aria-pressed'),'true');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.locator('.portal-card button.portal-primary').click();
+  const fields=page.locator('.portal-fields input');
+  await fields.nth(1).fill('Fictive');await fields.nth(2).fill('Moroccan');
+  await page.getByLabel('Year').selectOption('1990');await page.getByLabel('Month').selectOption('05');await page.getByLabel('Day').selectOption('02');
+  await fields.nth(3).fill('Morocco');await fields.nth(5).fill('+212600000000');
+  await page.locator('.portal-fields select').last().selectOption('cin');
+  await page.locator('.portal-card button.portal-primary').click();
+  await page.getByRole('heading',{name:'Other guests'}).waitFor();
+  const adult=page.locator('.portal-person').first();await adult.locator('input').nth(0).fill('Karim');await adult.locator('input').nth(1).fill('Fictif');await adult.locator('input').nth(2).fill('Moroccan');
+  await page.getByText('Requested for this couple (demo rule).').waitFor();
+  await page.locator('.portal-card button.portal-primary').click();await page.getByRole('alert').filter({hasText:'Add a local certificate preview'}).waitFor();
+  const synthetic=new PNG({width:180,height:100});synthetic.data.fill(240);const file={name:'certificat-synthetique.png',mimeType:'image/png',buffer:PNG.sync.write(synthetic)};
+  const slot=page.locator('.marriage-demo .photo-slot');await slot.locator('input[type=file]').nth(1).setInputFiles(file);assert.equal(await slot.locator('img').count(),1);
+  await slot.locator('input[type=file]').nth(2).setInputFiles({name:'certificat-synthetique.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')});assert.equal(await slot.locator('.pdf-preview iframe').count(),1);
+  await slot.locator('.photo-actions button').last().click();assert.equal(await slot.locator('.pdf-preview').count(),0);
+  await slot.locator('input[type=file]').nth(1).setInputFiles(file);
+  await page.getByLabel('Language').selectOption('ar');assert.equal(await page.locator('.marriage-demo img').count(),1);await page.getByLabel('Language').selectOption('en');
+  await page.locator('.portal-card button.portal-primary').click();await page.getByRole('heading',{name:'Seasonal rental agreement'}).waitFor();
+  const stored=await readFile(join(dir,'data.json'),'utf8');assert.equal(stored.includes('certificat-synthetique'),false);assert.equal(stored.includes(file.buffer.toString('base64')),false);
+  const ownerData=await (await fetch(`${origin}/api/mini`)).json();assert.deepEqual(ownerData.invitations[0].group,{composition:'couple',certificatePolicy:'required_demo',certificateReceived:false});
+  const owner=await browser.newPage({viewport:{width:390,height:844}});await owner.goto(`${origin}/mini.html`);await owner.getByRole('button',{name:'Invitations'}).click();
+  await owner.getByText('Composition : Couple').waitFor();await owner.getByText(/Certificat de mariage : Demandé en démonstration · aucun fichier reçu/).waitFor();
+  const second=await create('2027-09-20','marchica');const mixed={groupTravel:'couple',childrenOwn:'',primary:{firstName:'Nadia',lastName:'Fictive',nationality:'Marocaine',birthDate:'1990-05-02',residenceCountry:'Maroc',residenceCity:'',phone:'+212600000000',email:'',documentType:'cin'},adults:[{firstName:'Alex',lastName:'Fictif',nationality:'French',email:'',signatureRequired:false}],children:[]};
+  const completed=await fetch(`${origin}/api/mini/guest/complete`,{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({token:second.token,guest:mixed,lang:'fr'})});assert.equal(completed.status,200);
+  const after=await (await fetch(`${origin}/api/mini`)).json();assert.equal(after.invitations.find(i=>i.id===second.invitation.id).group.certificatePolicy,'not_requested');
+});

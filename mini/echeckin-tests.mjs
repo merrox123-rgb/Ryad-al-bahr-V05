@@ -6,11 +6,34 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBooking, createInvitation, createQuickBooking, validateQuickBooking, verifyInvitation } from './domain.mjs';
-import { primaryIssues, validateGuest } from './guest.mjs';
+import { primaryIssues, companionIssues, validateGuest, groupIssues, marriagePolicy, groupSummary } from './guest.mjs';
 import { contractFor } from './agreement.mjs';
 
 const sample = { propertyId:'harhoura',source:'direct',firstName:'Test',lastName:'Fictif',phone:'+212600000000',email:'test@example.invalid',arrival:'2027-07-10',departure:'2027-07-12',adults:2,children:1,totalMad:1000,depositMad:0,cancellation:'Conditions fictives.',status:'confirmed' };
-const guest = { primary:{firstName:'Test',lastName:'Fictif',nationality:'Marocaine',birthDate:'1990-01-02',residenceCountry:'Maroc',residenceCity:'',phone:'+212 600 000 000',email:'',documentType:'cin'},adults:[],children:[] };
+const guest = { groupTravel:'solo',childrenOwn:'',primary:{firstName:'Test',lastName:'Fictif',nationality:'Marocaine',birthDate:'1990-01-02',residenceCountry:'Maroc',residenceCity:'',phone:'+212 600 000 000',email:'',documentType:'cin'},adults:[],children:[] };
+
+test('composition : nationalités des deux adultes et filiation explicitement déclarée',()=>{
+  const couple={...guest,groupTravel:'couple',adults:[{firstName:'Autre',lastName:'Test',nationality:'Marocaine',email:'',signatureRequired:false}]};
+  assert.equal(marriagePolicy(couple),'required_demo');
+  assert.equal(marriagePolicy({...couple,adults:[{...couple.adults[0],nationality:'Française'}]}),'not_requested');
+  assert.equal(marriagePolicy({...couple,primary:{...couple.primary,nationality:'British'}}),'not_requested');
+  assert.equal(marriagePolicy({...couple,primary:{...couple.primary,nationality:'English'},adults:[{...couple.adults[0],nationality:'Française'}]}),'not_requested');
+  assert.equal(marriagePolicy({...couple,adults:[{...couple.adults[0],nationality:''}]}),'undetermined');
+  assert.equal(companionIssues(couple,sample)['adults.0.nationality'],undefined);
+  assert.equal(companionIssues({...couple,adults:[{...couple.adults[0],nationality:''}]},sample)['adults.0.nationality'],'required');
+  const family={...couple,groupTravel:'family',childrenOwn:'yes',children:[{firstName:'Enfant'}]};
+  assert.equal(marriagePolicy(family),'optional_demo');
+  assert.equal(marriagePolicy({...family,childrenOwn:'no'}),'undetermined');
+  assert.equal(marriagePolicy({...family,childrenOwn:'unsure'}),'undetermined');
+  assert.equal(groupIssues({...family,childrenOwn:''}).childrenOwn,'required');
+  assert.equal(marriagePolicy({...family,groupTravel:'friends'}),'not_requested');
+  assert.equal(marriagePolicy({...guest,groupTravel:'solo'}),'not_requested');
+  assert.equal(groupIssues({...guest,groupTravel:''}).groupTravel,'required');
+  assert.equal(groupIssues({...guest,groupTravel:'couple'}).groupTravel,'composition');
+  assert.equal(groupSummary(couple).certificateReceived,false);
+  assert.deepEqual(groupSummary({primary:guest.primary,adults:[],children:[]}),{composition:'legacy',certificatePolicy:'undetermined',certificateReceived:false});
+  assert.throws(()=>validateGuest({...couple,marriageCertificate:'data:application/pdf;base64,AA=='},sample),/désactivé/);
+});
 
 test('capacités, champs facultatifs, documents et anciens liens',()=>{
   assert.doesNotThrow(()=>createBooking({...sample,adults:4,children:1},[]));
@@ -71,6 +94,7 @@ test('API : lien direct, compteurs côté serveur et persistance fictive',async 
   assert.equal((await req('open',{token:quick.data.token})).data.booking.reference,quick.data.booking.reference);
   assert.equal((await req('guest/complete',{token:quick.data.token,guest:{...guest,primary:{...guest.primary,firstName:'Nadia'}}})).status,200);
   assert.equal((await req('open',{token:quick.data.token})).data.booking.adults,1);
+  const ownerAfter=await fetch(`${origin}/api/mini`).then(r=>r.json());assert.deepEqual(ownerAfter.invitations.find(i=>i.id===quick.data.invitation.id).group,{composition:'solo',certificatePolicy:'not_requested',certificateReceived:false});
   assert.equal((await req(`invitations/${quick.data.invitation.id}/revoke`,{},'PATCH')).status,200);
   assert.equal((await req('open',{token:quick.data.token})).status,403);
   const renewed=await req(`invitations/${quick.data.invitation.id}/renew`,{hours:72});

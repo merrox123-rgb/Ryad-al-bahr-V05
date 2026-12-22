@@ -96,7 +96,7 @@ test('API locale : brouillon, envoi manuel, ouverture, renouvellement', async t 
   assert.equal(created.code,null);assert.equal((await req('/open','POST',{token:'invalid'})).status,403);
   assert.equal((await req(`/invitations/${created.invitation.id}/sent`,'PATCH')).data.invitation.status,'sent');
   assert.equal((await req('/open','POST',{token:created.token,code:created.code})).data.booking.reference,booking.reference);
-  const guest={primary:{firstName:'Amina',lastName:'Fictive',nationality:'Marocaine',birthDate:'1990-05-02',residenceCountry:'Maroc',residenceCity:'Rabat',phone:'+212600000000',email:'amina@example.invalid',documentType:'cin'},adults:[{firstName:'Karim',lastName:'Exemple',email:'karim@example.invalid',signatureRequired:false}],children:[{firstName:'Lina',lastName:''}]};
+  const guest={groupTravel:'family',childrenOwn:'yes',primary:{firstName:'Amina',lastName:'Fictive',nationality:'Marocaine',birthDate:'1990-05-02',residenceCountry:'Maroc',residenceCity:'Rabat',phone:'+212600000000',email:'amina@example.invalid',documentType:'cin'},adults:[{firstName:'Karim',lastName:'Exemple',nationality:'Marocaine',email:'karim@example.invalid',signatureRequired:false}],children:[{firstName:'Lina',lastName:''}]};
   const premature=(await req('/guest/save','POST',{token:created.token,code:created.code,guest:{...guest,primary:{...guest.primary,birthDate:'2099-01-01',email:''}}}));
   assert.equal(premature.status,422);assert.equal(premature.data.stage,2);assert.equal(premature.data.fields['primary.birthDate'],'pastDate');assert.equal(premature.data.fields['primary.email'],undefined);
   assert.equal((await req('/open','POST',{token:created.token,code:created.code})).data.guest,null);
